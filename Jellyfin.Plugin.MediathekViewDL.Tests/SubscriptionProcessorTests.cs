@@ -9,6 +9,7 @@ using Jellyfin.Plugin.MediathekViewDL.Api.External;
 using Jellyfin.Plugin.MediathekViewDL.Api.External.Models;
 using Jellyfin.Plugin.MediathekViewDL.Api.Models;
 using Jellyfin.Plugin.MediathekViewDL.CuriousApe2020Fork.Configuration;
+using Jellyfin.Plugin.MediathekViewDL.CuriousApe2020Fork.Configuration.Groups;
 using Jellyfin.Plugin.MediathekViewDL.CuriousApe2020Fork.Configuration.SubscriptionSettings;
 using Jellyfin.Plugin.MediathekViewDL.Data;
 using Jellyfin.Plugin.MediathekViewDL.Services.Downloading.Clients;
@@ -36,6 +37,7 @@ namespace Jellyfin.Plugin.MediathekViewDL.Tests
         private readonly Mock<IConfigurationProvider> _configurationProviderMock;
         private readonly Mock<IDownloadQueueManager> _downloadQueueManagerMock;
         private readonly Mock<IOriginalVersionLanguageResolver> _originalVersionLanguageResolverMock;
+        private readonly Mock<IUndefinedAudioLanguageBackfill> _undefinedAudioLanguageBackfillMock;
         private readonly SubscriptionProcessor _processor;
 
         public SubscriptionProcessorTests()
@@ -51,6 +53,7 @@ namespace Jellyfin.Plugin.MediathekViewDL.Tests
             _configurationProviderMock = new Mock<IConfigurationProvider>();
             _downloadQueueManagerMock = new Mock<IDownloadQueueManager>();
             _originalVersionLanguageResolverMock = new Mock<IOriginalVersionLanguageResolver>();
+            _undefinedAudioLanguageBackfillMock = new Mock<IUndefinedAudioLanguageBackfill>();
 
             // Default setup: Validation always succeeds
             _strmValidationServiceMock
@@ -77,7 +80,8 @@ namespace Jellyfin.Plugin.MediathekViewDL.Tests
                 _downloadHistoryRepositoryMock.Object,
                 _configurationProviderMock.Object,
                 _downloadQueueManagerMock.Object,
-                _originalVersionLanguageResolverMock.Object
+                _originalVersionLanguageResolverMock.Object,
+                _undefinedAudioLanguageBackfillMock.Object
             );
         }
 
@@ -173,10 +177,13 @@ namespace Jellyfin.Plugin.MediathekViewDL.Tests
                 Download = new DownloadSettings
                 {
                     DetectUndetectedSecondaryAudio = true,
-                    DownloadOriginalVersionAudio = true,
-                    DownloadAudioDescriptionAudio = true,
-                    DownloadClearSpeechAudio = false,
                     CleanAudioTrackLabels = true,
+                },
+                Accessibility = new AccessibilitySettings
+                {
+                    AllowAudioDescription = true,
+                    DownloadClearSpeech = false,
+                    DetectUndetectedAudioDescription = true,
                 }
             };
             var item = new ResultItem
@@ -236,6 +243,368 @@ namespace Jellyfin.Plugin.MediathekViewDL.Tests
             // CleanAudioTrackLabels is enabled on the subscription, so every queued item - main video
             // and both detected secondary tracks - should carry it through.
             Assert.All(items, i => Assert.True(i.CleanAudioTrackLabel));
+        }
+
+        [Fact]
+        public async Task GetJobsForSubscriptionAsync_ShouldUseConfiguredOriginalLanguage_WhenResolverFindsNothing()
+        {
+            // Arrange
+            var subscription = new Subscription
+            {
+                Name = "TestSub",
+                Download = new DownloadSettings
+                {
+                    DetectUndetectedSecondaryAudio = true,
+                },
+                Metadata = new MetadataSettings { UndefinedOriginalVersionHandling = UndefinedOriginalVersionHandling.UseFallbackLanguage, OriginalLanguage = "eng" }
+            };
+            var item = new ResultItem
+            {
+                Id = "123",
+                Title = "TestTitle",
+                UrlVideoHd = "http://test.com/video_sendeton_1080p.mp4",
+                UrlWebsite = "https://www.ardmediathek.de/video/Y3JpZDovL2Rhc2Vyc3RlLmRlL2FiYzEyMw"
+            };
+
+            var resultChannels = new ResultChannels
+            {
+                Results = new Collection<ResultItem> { item },
+                QueryInfo = new QueryInfo { TotalResults = 1 }
+            };
+
+            _apiClientMock
+                .Setup(x => x.SearchAsync(It.IsAny<ApiQueryDto>(), It.IsAny<CancellationToken>()))
+                .ReturnsAsync(resultChannels.ToDto(new ApiQueryDto(), false));
+
+            var videoInfo = new VideoInfo { Title = "TestTitle", Language = "deu" };
+            _videoParserMock
+                .Setup(x => x.ParseVideoInfo(It.IsAny<string>(), It.IsAny<string>(), It.IsAny<string>()))
+                .Returns(videoInfo);
+
+            _fileNameBuilderServiceMock
+                .Setup(x => x.GenerateDownloadPaths(It.IsAny<VideoInfo>(), It.IsAny<Subscription>(), It.IsAny<DownloadContext>(), It.IsAny<FileType?>()))
+                .Returns(new DownloadPaths { DirectoryPath = "/tmp", MainFilePath = "/tmp/video.mkv" });
+
+            // The broadcaster has nothing to say about this item's original version.
+            _originalVersionLanguageResolverMock
+                .Setup(x => x.TryGetOriginalVersionLanguageAsync(It.IsAny<string>(), It.IsAny<CancellationToken>()))
+                .ReturnsAsync((string?)null);
+
+            // Act
+            var jobs = await _processor.GetJobsForSubscriptionAsync(subscription, false, CancellationToken.None);
+
+            // Assert - the subscription's own setting takes over from the "und" placeholder.
+            var originalVersion = jobs[0].DownloadItems.Single(i => i.SourceUrl.Contains("_originalversion_", StringComparison.Ordinal));
+            Assert.Equal("eng", originalVersion.Language);
+            Assert.EndsWith(".eng.mka", originalVersion.DestinationPath, StringComparison.Ordinal);
+        }
+
+        [Fact]
+        public async Task GetJobsForSubscriptionAsync_ShouldDownloadTheOriginalVersionAsTheVideo_WhenTheMainLanguageIsNotSelected()
+        {
+            // Arrange: only English is wanted, the item's own audio is German. The English version
+            // has to become the video itself - there would otherwise be nothing to attach it to.
+            var subscription = new Subscription
+            {
+                Name = "TestSub",
+                Download = new DownloadSettings
+                {
+                    AudioLanguageMode = AudioLanguageMode.Selected,
+                    SelectedAudioLanguages = "eng",
+                }
+            };
+            var item = new ResultItem
+            {
+                Id = "123",
+                Title = "TestTitle",
+                UrlVideoHd = "http://test.com/video_sendeton_1080p.mp4",
+                UrlWebsite = "https://www.ardmediathek.de/video/Y3JpZDovL2Rhc2Vyc3RlLmRlL2FiYzEyMw"
+            };
+
+            var resultChannels = new ResultChannels
+            {
+                Results = new Collection<ResultItem> { item },
+                QueryInfo = new QueryInfo { TotalResults = 1 }
+            };
+
+            _apiClientMock
+                .Setup(x => x.SearchAsync(It.IsAny<ApiQueryDto>(), It.IsAny<CancellationToken>()))
+                .ReturnsAsync(resultChannels.ToDto(new ApiQueryDto(), false));
+
+            _videoParserMock
+                .Setup(x => x.ParseVideoInfo(It.IsAny<string>(), It.IsAny<string>(), It.IsAny<string>()))
+                .Returns(new VideoInfo { Title = "TestTitle", Language = "deu" });
+
+            _fileNameBuilderServiceMock
+                .Setup(x => x.GenerateDownloadPaths(It.IsAny<VideoInfo>(), It.IsAny<Subscription>(), It.IsAny<DownloadContext>(), It.IsAny<FileType?>()))
+                .Returns(new DownloadPaths { DirectoryPath = "/tmp", MainFilePath = "/tmp/video.mkv" });
+
+            _originalVersionLanguageResolverMock
+                .Setup(x => x.TryGetOriginalVersionLanguageAsync(It.IsAny<string>(), It.IsAny<CancellationToken>()))
+                .ReturnsAsync("eng");
+
+            // Act
+            var jobs = await _processor.GetJobsForSubscriptionAsync(subscription, false, CancellationToken.None);
+
+            // Assert: one video, and it is the original-version URL - no German track anywhere.
+            Assert.Single(jobs);
+            var mainVideo = Assert.Single(jobs[0].DownloadItems, i => i.JobType == DownloadType.FFmpegDownload);
+            Assert.Contains("_originalversion_", mainVideo.SourceUrl, StringComparison.Ordinal);
+            Assert.DoesNotContain(jobs[0].DownloadItems, i => i.Language == "deu");
+        }
+
+        [Fact]
+        public async Task GetJobsForSubscriptionAsync_ShouldSkipTheItem_WhenNoVersionIsInASelectedLanguage()
+        {
+            // Arrange: only French is wanted; the item is German and its original version English.
+            var subscription = new Subscription
+            {
+                Name = "TestSub",
+                Download = new DownloadSettings
+                {
+                    AudioLanguageMode = AudioLanguageMode.Selected,
+                    SelectedAudioLanguages = "fra",
+                }
+            };
+            var item = new ResultItem
+            {
+                Id = "123",
+                Title = "TestTitle",
+                UrlVideoHd = "http://test.com/video_sendeton_1080p.mp4",
+                UrlWebsite = "https://www.ardmediathek.de/video/Y3JpZDovL2Rhc2Vyc3RlLmRlL2FiYzEyMw"
+            };
+
+            var resultChannels = new ResultChannels
+            {
+                Results = new Collection<ResultItem> { item },
+                QueryInfo = new QueryInfo { TotalResults = 1 }
+            };
+
+            _apiClientMock
+                .Setup(x => x.SearchAsync(It.IsAny<ApiQueryDto>(), It.IsAny<CancellationToken>()))
+                .ReturnsAsync(resultChannels.ToDto(new ApiQueryDto(), false));
+
+            _videoParserMock
+                .Setup(x => x.ParseVideoInfo(It.IsAny<string>(), It.IsAny<string>(), It.IsAny<string>()))
+                .Returns(new VideoInfo { Title = "TestTitle", Language = "deu" });
+
+            _fileNameBuilderServiceMock
+                .Setup(x => x.GenerateDownloadPaths(It.IsAny<VideoInfo>(), It.IsAny<Subscription>(), It.IsAny<DownloadContext>(), It.IsAny<FileType?>()))
+                .Returns(new DownloadPaths { DirectoryPath = "/tmp", MainFilePath = "/tmp/video.mkv" });
+
+            _originalVersionLanguageResolverMock
+                .Setup(x => x.TryGetOriginalVersionLanguageAsync(It.IsAny<string>(), It.IsAny<CancellationToken>()))
+                .ReturnsAsync("eng");
+
+            // Act
+            var jobs = await _processor.GetJobsForSubscriptionAsync(subscription, false, CancellationToken.None);
+
+            // Assert
+            Assert.Empty(jobs);
+        }
+
+        [Fact]
+        public async Task GetJobsForSubscriptionAsync_ShouldSkipClearSpeechVersions_WhenTheyAreSwitchedOff()
+        {
+            var subscription = new Subscription
+            {
+                Name = "TestSub",
+                Accessibility = new AccessibilitySettings { DownloadClearSpeech = false }
+            };
+            var item = new ResultItem
+            {
+                Id = "123",
+                Title = "TestTitle (Klare Sprache)",
+                UrlVideo = "http://test.com/video.mp4"
+            };
+
+            var resultChannels = new ResultChannels
+            {
+                Results = new Collection<ResultItem> { item },
+                QueryInfo = new QueryInfo { TotalResults = 1 }
+            };
+
+            _apiClientMock
+                .Setup(x => x.SearchAsync(It.IsAny<ApiQueryDto>(), It.IsAny<CancellationToken>()))
+                .ReturnsAsync(resultChannels.ToDto(new ApiQueryDto(), false));
+
+            _videoParserMock
+                .Setup(x => x.ParseVideoInfo(It.IsAny<string>(), It.IsAny<string>(), It.IsAny<string>()))
+                .Returns(new VideoInfo { Title = "TestTitle", Language = "deu", HasClearLanguage = true });
+
+            _fileNameBuilderServiceMock
+                .Setup(x => x.GenerateDownloadPaths(It.IsAny<VideoInfo>(), It.IsAny<Subscription>(), It.IsAny<DownloadContext>(), It.IsAny<FileType?>()))
+                .Returns(new DownloadPaths { DirectoryPath = "/tmp", MainFilePath = "/tmp/video.mkv" });
+
+            var jobs = await _processor.GetJobsForSubscriptionAsync(subscription, false, CancellationToken.None);
+
+            Assert.Empty(jobs);
+        }
+
+        [Fact]
+        public async Task GetJobsForSubscriptionAsync_ShouldLeaveOutTheOriginalVersion_WhenNothingNamesItsLanguageAndSkippingWasAskedFor()
+        {
+            // Arrange: the ARD/ONE case - the broadcaster only says "original version", the user set
+            // no original language, and undetermined tracks are switched off.
+            var subscription = new Subscription
+            {
+                Name = "TestSub",
+                Download = new DownloadSettings
+                {
+                    DetectUndetectedSecondaryAudio = true,
+                },
+                Metadata = new MetadataSettings { UndefinedOriginalVersionHandling = UndefinedOriginalVersionHandling.SkipTrack }
+            };
+            var item = new ResultItem
+            {
+                Id = "123",
+                Title = "TestTitle",
+                UrlVideoHd = "http://test.com/video_sendeton_1080p.mp4",
+                UrlWebsite = "https://www.ardmediathek.de/video/Y3JpZDovL2Rhc2Vyc3RlLmRlL2FiYzEyMw"
+            };
+
+            var resultChannels = new ResultChannels
+            {
+                Results = new Collection<ResultItem> { item },
+                QueryInfo = new QueryInfo { TotalResults = 1 }
+            };
+
+            _apiClientMock
+                .Setup(x => x.SearchAsync(It.IsAny<ApiQueryDto>(), It.IsAny<CancellationToken>()))
+                .ReturnsAsync(resultChannels.ToDto(new ApiQueryDto(), false));
+
+            var videoInfo = new VideoInfo { Title = "TestTitle", Language = "deu" };
+            _videoParserMock
+                .Setup(x => x.ParseVideoInfo(It.IsAny<string>(), It.IsAny<string>(), It.IsAny<string>()))
+                .Returns(videoInfo);
+
+            _fileNameBuilderServiceMock
+                .Setup(x => x.GenerateDownloadPaths(It.IsAny<VideoInfo>(), It.IsAny<Subscription>(), It.IsAny<DownloadContext>(), It.IsAny<FileType?>()))
+                .Returns(new DownloadPaths { DirectoryPath = "/tmp", MainFilePath = "/tmp/video.mkv" });
+
+            _originalVersionLanguageResolverMock
+                .Setup(x => x.TryGetOriginalVersionLanguageAsync(It.IsAny<string>(), It.IsAny<CancellationToken>()))
+                .ReturnsAsync((string?)null);
+
+            // Act
+            var jobs = await _processor.GetJobsForSubscriptionAsync(subscription, false, CancellationToken.None);
+
+            // Assert: the track is left out entirely, and the main video is downloaded as usual.
+            Assert.DoesNotContain(jobs[0].DownloadItems, i => i.SourceUrl.Contains("_originalversion_", StringComparison.Ordinal));
+            Assert.Single(jobs[0].DownloadItems, i => i.JobType == DownloadType.FFmpegDownload);
+        }
+
+        [Fact]
+        public async Task GetJobsForSubscriptionAsync_ShouldTagTheOriginalVersion_WhenAFallbackLanguageIsConfigured()
+        {
+            var subscription = new Subscription
+            {
+                Name = "TestSub",
+                Download = new DownloadSettings
+                {
+                    DetectUndetectedSecondaryAudio = true,
+                },
+                Metadata = new MetadataSettings { UndefinedOriginalVersionHandling = UndefinedOriginalVersionHandling.UseFallbackLanguage, OriginalLanguage = "eng" }
+            };
+            var item = new ResultItem
+            {
+                Id = "123",
+                Title = "TestTitle",
+                UrlVideoHd = "http://test.com/video_sendeton_1080p.mp4",
+                UrlWebsite = "https://www.ardmediathek.de/video/Y3JpZDovL2Rhc2Vyc3RlLmRlL2FiYzEyMw"
+            };
+
+            var resultChannels = new ResultChannels
+            {
+                Results = new Collection<ResultItem> { item },
+                QueryInfo = new QueryInfo { TotalResults = 1 }
+            };
+
+            _apiClientMock
+                .Setup(x => x.SearchAsync(It.IsAny<ApiQueryDto>(), It.IsAny<CancellationToken>()))
+                .ReturnsAsync(resultChannels.ToDto(new ApiQueryDto(), false));
+
+            _videoParserMock
+                .Setup(x => x.ParseVideoInfo(It.IsAny<string>(), It.IsAny<string>(), It.IsAny<string>()))
+                .Returns(new VideoInfo { Title = "TestTitle", Language = "deu" });
+
+            _fileNameBuilderServiceMock
+                .Setup(x => x.GenerateDownloadPaths(It.IsAny<VideoInfo>(), It.IsAny<Subscription>(), It.IsAny<DownloadContext>(), It.IsAny<FileType?>()))
+                .Returns(new DownloadPaths { DirectoryPath = "/tmp", MainFilePath = "/tmp/video.mkv" });
+
+            _originalVersionLanguageResolverMock
+                .Setup(x => x.TryGetOriginalVersionLanguageAsync(It.IsAny<string>(), It.IsAny<CancellationToken>()))
+                .ReturnsAsync((string?)null);
+
+            var jobs = await _processor.GetJobsForSubscriptionAsync(subscription, false, CancellationToken.None);
+
+            var originalVersion = jobs[0].DownloadItems.Single(i => i.SourceUrl.Contains("_originalversion_", StringComparison.Ordinal));
+            Assert.Equal("eng", originalVersion.Language);
+        }
+
+        [Fact]
+        public async Task GetJobsForSubscriptionAsync_ShouldUseGlobalOriginalLanguageDefault_WhenSubscriptionHasNone()
+        {
+            // Arrange
+            var subscription = new Subscription
+            {
+                Name = "TestSub",
+                Download = new DownloadSettings
+                {
+                    DetectUndetectedSecondaryAudio = true,
+                },
+
+                // The fallback is asked for, but the code itself is left empty on the subscription.
+                Metadata = new MetadataSettings { UndefinedOriginalVersionHandling = UndefinedOriginalVersionHandling.UseFallbackLanguage }
+            };
+            var item = new ResultItem
+            {
+                Id = "123",
+                Title = "TestTitle",
+                UrlVideoHd = "http://test.com/video_sendeton_1080p.mp4",
+                UrlWebsite = "https://www.ardmediathek.de/video/Y3JpZDovL2Rhc2Vyc3RlLmRlL2FiYzEyMw"
+            };
+
+            var resultChannels = new ResultChannels
+            {
+                Results = new Collection<ResultItem> { item },
+                QueryInfo = new QueryInfo { TotalResults = 1 }
+            };
+
+            _apiClientMock
+                .Setup(x => x.SearchAsync(It.IsAny<ApiQueryDto>(), It.IsAny<CancellationToken>()))
+                .ReturnsAsync(resultChannels.ToDto(new ApiQueryDto(), false));
+
+            var videoInfo = new VideoInfo { Title = "TestTitle", Language = "deu" };
+            _videoParserMock
+                .Setup(x => x.ParseVideoInfo(It.IsAny<string>(), It.IsAny<string>(), It.IsAny<string>()))
+                .Returns(videoInfo);
+
+            _fileNameBuilderServiceMock
+                .Setup(x => x.GenerateDownloadPaths(It.IsAny<VideoInfo>(), It.IsAny<Subscription>(), It.IsAny<DownloadContext>(), It.IsAny<FileType?>()))
+                .Returns(new DownloadPaths { DirectoryPath = "/tmp", MainFilePath = "/tmp/video.mkv" });
+
+            _originalVersionLanguageResolverMock
+                .Setup(x => x.TryGetOriginalVersionLanguageAsync(It.IsAny<string>(), It.IsAny<CancellationToken>()))
+                .ReturnsAsync((string?)null);
+
+            // The subscription itself sets no original language - the global default has to apply.
+            var config = new PluginConfiguration
+            {
+                SubscriptionDefaults = new SubscriptionDefaults
+                {
+                    MetadataSettings = new MetadataSettings { OriginalLanguage = "eng" }
+                }
+            };
+            _configurationProviderMock.Setup(x => x.ConfigurationOrNull).Returns(config);
+            _configurationProviderMock.Setup(x => x.Configuration).Returns(config);
+
+            // Act
+            var jobs = await _processor.GetJobsForSubscriptionAsync(subscription, false, CancellationToken.None);
+
+            // Assert
+            var originalVersion = jobs[0].DownloadItems.Single(i => i.SourceUrl.Contains("_originalversion_", StringComparison.Ordinal));
+            Assert.Equal("eng", originalVersion.Language);
         }
 
         [Fact]
@@ -324,13 +693,17 @@ namespace Jellyfin.Plugin.MediathekViewDL.Tests
         }
 
         [Fact]
-        public async Task GetEligibleItemsAsync_ShouldNotCallResolver_WhenResolveOriginalVersionLanguageDisabled()
+        public async Task GetEligibleItemsAsync_ShouldKeepUndetermined_WhenNobodyNamesTheLanguage()
         {
             // Arrange
             var subscription = new Subscription
             {
                 Name = "TestSub",
-                Download = new DownloadSettings { ResolveOriginalVersionLanguage = false }
+                Download = new DownloadSettings(),
+
+                // Nothing to fall back on: the broadcaster is asked (it always is now) and comes up
+                // empty, and the subscription asks for such tracks to stay "und".
+                Metadata = new MetadataSettings { UndefinedOriginalVersionHandling = UndefinedOriginalVersionHandling.StoreAsUndetermined }
             };
             var item = new ResultItem
             {
@@ -364,10 +737,10 @@ namespace Jellyfin.Plugin.MediathekViewDL.Tests
 
             // Assert
             Assert.Single(jobs);
-            Assert.Equal("und", videoInfo.Language); // unchanged - resolver never called, no manual override configured
+            Assert.Equal("und", videoInfo.Language);
             _originalVersionLanguageResolverMock.Verify(
                 x => x.TryGetOriginalVersionLanguageAsync(It.IsAny<string>(), It.IsAny<CancellationToken>()),
-                Times.Never);
+                Times.AtLeastOnce);
         }
 
         [Fact]
@@ -415,6 +788,515 @@ namespace Jellyfin.Plugin.MediathekViewDL.Tests
         }
 
         [Fact]
+        public async Task GetJobsForSubscriptionAsync_ShouldFillInLanguagesBeforeReadingTheLibrary()
+        {
+            // Arrange: reading the library first and renaming afterwards left every later step
+            // looking at the placeholder names, which is how a just-renamed track got downloaded
+            // again.
+            var subscription = new Subscription
+            {
+                Name = "TestSub",
+                Download = new DownloadSettings { EnhancedDuplicateDetection = true },
+                Metadata = new MetadataSettings { OriginalLanguage = "eng" }
+            };
+
+            var calls = new List<string>();
+
+            _fileNameBuilderServiceMock
+                .Setup(x => x.GetSubscriptionBaseDirectory(It.IsAny<Subscription>(), It.IsAny<DownloadContext>()))
+                .Returns("/tmp/TestSub");
+
+            _undefinedAudioLanguageBackfillMock
+                .Setup(x => x.BackfillAsync("/tmp/TestSub", "eng", true, It.IsAny<CancellationToken>()))
+                .Callback(() => calls.Add("backfill"))
+                .ReturnsAsync(2);
+
+            _localMediaScannerMock
+                .Setup(x => x.ScanDirectory("/tmp/TestSub", "TestSub"))
+                .Callback(() => calls.Add("scan"))
+                .Returns(new LocalEpisodeCache());
+
+            var empty = new ResultChannels
+            {
+                Results = new Collection<ResultItem>(),
+                QueryInfo = new QueryInfo { TotalResults = 0 }
+            };
+            _apiClientMock
+                .Setup(x => x.SearchAsync(It.IsAny<ApiQueryDto>(), It.IsAny<CancellationToken>()))
+                .ReturnsAsync(empty.ToDto(new ApiQueryDto(), false));
+
+            // Act
+            await _processor.GetJobsForSubscriptionAsync(subscription, false, CancellationToken.None);
+
+            // Assert
+            Assert.Equal(new[] { "backfill", "scan" }, calls);
+
+            // Renamed files make every remembered scan of that tree wrong, including the ones other
+            // subscriptions are about to reuse.
+            _localMediaScannerMock.Verify(x => x.InvalidateCache(), Times.Once);
+        }
+
+        [Fact]
+        public async Task GetJobsForSubscriptionAsync_ShouldKeepTheScanCache_WhenTheBackfillChangedNothing()
+        {
+            var subscription = new Subscription
+            {
+                Name = "TestSub",
+                Download = new DownloadSettings { EnhancedDuplicateDetection = true },
+                Metadata = new MetadataSettings { OriginalLanguage = "eng" }
+            };
+
+            _fileNameBuilderServiceMock
+                .Setup(x => x.GetSubscriptionBaseDirectory(It.IsAny<Subscription>(), It.IsAny<DownloadContext>()))
+                .Returns("/tmp/TestSub");
+
+            _undefinedAudioLanguageBackfillMock
+                .Setup(x => x.BackfillAsync(It.IsAny<string>(), It.IsAny<string>(), It.IsAny<bool>(), It.IsAny<CancellationToken>()))
+                .ReturnsAsync(0);
+
+            _localMediaScannerMock
+                .Setup(x => x.ScanDirectory("/tmp/TestSub", "TestSub"))
+                .Returns(new LocalEpisodeCache());
+
+            var empty = new ResultChannels
+            {
+                Results = new Collection<ResultItem>(),
+                QueryInfo = new QueryInfo { TotalResults = 0 }
+            };
+            _apiClientMock
+                .Setup(x => x.SearchAsync(It.IsAny<ApiQueryDto>(), It.IsAny<CancellationToken>()))
+                .ReturnsAsync(empty.ToDto(new ApiQueryDto(), false));
+
+            // Act
+            await _processor.GetJobsForSubscriptionAsync(subscription, false, CancellationToken.None);
+
+            // Assert: nothing moved, so throwing away a scan of the whole library buys nothing.
+            _localMediaScannerMock.Verify(x => x.InvalidateCache(), Times.Never);
+        }
+
+        [Fact]
+        public async Task GetJobsForSubscriptionAsync_ShouldAttachAudioToExistingEpisode_InsteadOfDownloadingASecondVideo()
+        {
+            // Arrange: S01E01 is already on disk in English; the German variant of the same episode
+            // shows up in the search results. Without this feature that becomes a second video file
+            // and Jellyfin shows the episode twice.
+            var subscription = new Subscription
+            {
+                Name = "TestSub",
+                Download = new DownloadSettings
+                {
+                    EnhancedDuplicateDetection = true,
+                    AddAudioToExistingEpisodes = true
+                }
+            };
+            var item = new ResultItem { Id = "456", Title = "Title", UrlVideo = "http://test.com/video.mp4" };
+
+            var resultChannels = new ResultChannels
+            {
+                Results = new Collection<ResultItem> { item },
+                QueryInfo = new QueryInfo { TotalResults = 1 }
+            };
+            _apiClientMock.Setup(x => x.SearchAsync(It.IsAny<ApiQueryDto>(), It.IsAny<CancellationToken>()))
+                .ReturnsAsync(resultChannels.ToDto(new ApiQueryDto(), false));
+
+            _videoParserMock.Setup(x => x.ParseVideoInfo(It.IsAny<string>(), It.IsAny<string>(), It.IsAny<string>()))
+                .Returns(new VideoInfo { Title = "Title", SeasonNumber = 1, EpisodeNumber = 1, Language = "deu" });
+
+            _fileNameBuilderServiceMock.Setup(x => x.GetSubscriptionBaseDirectory(It.IsAny<Subscription>(), It.IsAny<DownloadContext>()))
+                .Returns("/tmp/TestSub");
+
+            var localCache = new LocalEpisodeCache();
+            localCache.Add(1, 1, null, "/tmp/TestSub/S01E01 - Title.mkv", "eng");
+            _localMediaScannerMock.Setup(x => x.ScanDirectory("/tmp/TestSub", "TestSub")).Returns(localCache);
+
+            // Act
+            var jobs = await _processor.GetJobsForSubscriptionAsync(subscription, false, CancellationToken.None);
+
+            // Assert: one audio-only item, written next to the existing video - no video download.
+            Assert.Single(jobs);
+            var downloadItem = Assert.Single(jobs[0].DownloadItems);
+            Assert.Equal(DownloadType.AudioExtraction, downloadItem.JobType);
+            Assert.Equal("/tmp/TestSub/S01E01 - Title.deu.mka", downloadItem.DestinationPath);
+            Assert.Equal("deu", downloadItem.Language);
+        }
+
+        [Fact]
+        public async Task GetJobsForSubscriptionAsync_ShouldNotReAttachAudio_WhenThatLanguageIsAlreadyPresent()
+        {
+            // Arrange: an earlier run already attached the German track.
+            var subscription = new Subscription
+            {
+                Name = "TestSub",
+                Download = new DownloadSettings
+                {
+                    EnhancedDuplicateDetection = true,
+                    AddAudioToExistingEpisodes = true
+                }
+            };
+            var item = new ResultItem { Id = "456", Title = "Title", UrlVideo = "http://test.com/video.mp4" };
+
+            var resultChannels = new ResultChannels
+            {
+                Results = new Collection<ResultItem> { item },
+                QueryInfo = new QueryInfo { TotalResults = 1 }
+            };
+            _apiClientMock.Setup(x => x.SearchAsync(It.IsAny<ApiQueryDto>(), It.IsAny<CancellationToken>()))
+                .ReturnsAsync(resultChannels.ToDto(new ApiQueryDto(), false));
+
+            _videoParserMock.Setup(x => x.ParseVideoInfo(It.IsAny<string>(), It.IsAny<string>(), It.IsAny<string>()))
+                .Returns(new VideoInfo { Title = "Title", SeasonNumber = 1, EpisodeNumber = 1, Language = "deu" });
+
+            _fileNameBuilderServiceMock.Setup(x => x.GetSubscriptionBaseDirectory(It.IsAny<Subscription>(), It.IsAny<DownloadContext>()))
+                .Returns("/tmp/TestSub");
+
+            var localCache = new LocalEpisodeCache();
+            localCache.Add(1, 1, null, "/tmp/TestSub/S01E01 - Title.mkv", "eng");
+            localCache.Add(1, 1, null, "/tmp/TestSub/S01E01 - Title.deu.mka", "deu", isSidecarAudio: true);
+            _localMediaScannerMock.Setup(x => x.ScanDirectory("/tmp/TestSub", "TestSub")).Returns(localCache);
+
+            // Act
+            var jobs = await _processor.GetJobsForSubscriptionAsync(subscription, false, CancellationToken.None);
+
+            // Assert: the exact-language duplicate check already drops it - nothing to do.
+            Assert.Empty(jobs);
+        }
+
+        [Fact]
+        public async Task GetJobsForSubscriptionAsync_ShouldDownloadAFullVideo_WhenAttachingIsDisabled()
+        {
+            // Arrange: same situation, feature off - the previous behaviour must be unchanged.
+            var subscription = new Subscription
+            {
+                Name = "TestSub",
+                Download = new DownloadSettings { EnhancedDuplicateDetection = true }
+            };
+            var item = new ResultItem { Id = "456", Title = "Title", UrlVideo = "http://test.com/video.mp4" };
+
+            var resultChannels = new ResultChannels
+            {
+                Results = new Collection<ResultItem> { item },
+                QueryInfo = new QueryInfo { TotalResults = 1 }
+            };
+            _apiClientMock.Setup(x => x.SearchAsync(It.IsAny<ApiQueryDto>(), It.IsAny<CancellationToken>()))
+                .ReturnsAsync(resultChannels.ToDto(new ApiQueryDto(), false));
+
+            _videoParserMock.Setup(x => x.ParseVideoInfo(It.IsAny<string>(), It.IsAny<string>(), It.IsAny<string>()))
+                .Returns(new VideoInfo { Title = "Title", SeasonNumber = 1, EpisodeNumber = 1, Language = "deu" });
+
+            _fileNameBuilderServiceMock.Setup(x => x.GetSubscriptionBaseDirectory(It.IsAny<Subscription>(), It.IsAny<DownloadContext>()))
+                .Returns("/tmp/TestSub");
+            _fileNameBuilderServiceMock
+                .Setup(x => x.GenerateDownloadPaths(It.IsAny<VideoInfo>(), It.IsAny<Subscription>(), It.IsAny<DownloadContext>(), It.IsAny<FileType?>()))
+                .Returns(new DownloadPaths { DirectoryPath = "/tmp", MainFilePath = "/tmp/video.mp4" });
+
+            var localCache = new LocalEpisodeCache();
+            localCache.Add(1, 1, null, "/tmp/TestSub/S01E01 - Title.mkv", "eng");
+            _localMediaScannerMock.Setup(x => x.ScanDirectory("/tmp/TestSub", "TestSub")).Returns(localCache);
+
+            // Act
+            var jobs = await _processor.GetJobsForSubscriptionAsync(subscription, false, CancellationToken.None);
+
+            // Assert
+            Assert.Single(jobs);
+            Assert.Equal(DownloadType.FFmpegDownload, jobs[0].DownloadItems.First().JobType);
+        }
+
+        [Fact]
+        public async Task GetJobsForSubscriptionAsync_ShouldSkipAFilmAlreadyOnDisk_EvenThoughItHasNoEpisodeNumbering()
+        {
+            // Arrange: a film. Its title yields no season, episode or absolute number, so it never
+            // enters the numbering indexes and duplicate detection could not see it at all - on a
+            // real library that was 945 of 952 scanned files under the film root. The file is
+            // already on disk, put there by an earlier run or by another subscription pointing at
+            // the same folder (history is per subscription, so that one's rows are invisible here).
+            var subscription = new Subscription
+            {
+                Id = Guid.NewGuid(),
+                Name = "Filme",
+                Download = new DownloadSettings { EnhancedDuplicateDetection = true }
+            };
+            var item = new ResultItem { Id = "456", Title = "Match Point", UrlVideo = "http://test.com/video.mp4" };
+
+            var resultChannels = new ResultChannels
+            {
+                Results = new Collection<ResultItem> { item },
+                QueryInfo = new QueryInfo { TotalResults = 1 }
+            };
+            _apiClientMock.Setup(x => x.SearchAsync(It.IsAny<ApiQueryDto>(), It.IsAny<CancellationToken>()))
+                .ReturnsAsync(resultChannels.ToDto(new ApiQueryDto(), false));
+
+            _videoParserMock.Setup(x => x.ParseVideoInfo(It.IsAny<string>(), It.IsAny<string>(), It.IsAny<string>()))
+                .Returns(new VideoInfo { Title = "Match Point", Language = "deu" });
+
+            _fileNameBuilderServiceMock.Setup(x => x.GetSubscriptionBaseDirectory(It.IsAny<Subscription>(), It.IsAny<DownloadContext>()))
+                .Returns("/media/Filme");
+            _fileNameBuilderServiceMock.Setup(x => x.GenerateDownloadPaths(It.IsAny<VideoInfo>(), It.IsAny<Subscription>(), It.IsAny<DownloadContext>(), It.IsAny<FileType?>()))
+                .Returns(new DownloadPaths
+                {
+                    DirectoryPath = "/media/Filme/Match Point",
+                    MainFilePath = "/media/Filme/Match Point/Match Point.mkv",
+                    SubtitleFilePath = "/media/Filme/Match Point/Match Point.ttml",
+                    NfoFilePath = "/media/Filme/Match Point/Match Point.nfo",
+                    MainType = FileType.Video
+                });
+
+            // The scan sees the file but cannot number it - exactly the case the numbering indexes
+            // miss.
+            var localCache = new LocalEpisodeCache();
+            localCache.AddFile("/media/Filme/Match Point/Match Point.mkv");
+            _localMediaScannerMock.Setup(x => x.ScanDirectory("/media/Filme", "Filme")).Returns(localCache);
+
+            // Act
+            var jobs = await _processor.GetJobsForSubscriptionAsync(subscription, false, CancellationToken.None);
+
+            // Assert: no job at all. Previously one was built and queued, and only the download
+            // manager's per-item File.Exists check stopped the bytes - after the fact, and without
+            // recording anything, so the same item came back on every run.
+            Assert.Empty(jobs);
+
+            // And it is recorded, so the next run does not have to touch the disk to know.
+            _downloadHistoryRepositoryMock.Verify(
+                x => x.AddAsync(
+                    string.Empty,
+                    "456",
+                    subscription.Id,
+                    "/media/Filme/Match Point/Match Point.mkv",
+                    "Match Point",
+                    "deu"),
+                Times.Once());
+        }
+
+        [Fact]
+        public async Task GetJobsForSubscriptionAsync_ShouldNotQueueTheSameFileTwice_WhenTwoSubscriptionsShareATargetFolder()
+        {
+            // Arrange: two subscriptions pointing at the same folder, both matching the same film -
+            // in a real log three subscriptions pointed at /media/Filme and "Match Point" was queued
+            // twice, eight minutes apart. Neither can see the other's history rows (those are kept
+            // per subscription) and the file does not exist yet, so nothing used to stop the second
+            // one. The scanner hands both runs the same picture of the folder, which is where the
+            // first job's claim on the path becomes visible to the second.
+            var first = new Subscription
+            {
+                Id = Guid.NewGuid(),
+                Name = "Filme",
+                Download = new DownloadSettings { EnhancedDuplicateDetection = true }
+            };
+            var second = new Subscription
+            {
+                Id = Guid.NewGuid(),
+                Name = "Filme",
+                Download = new DownloadSettings { EnhancedDuplicateDetection = true }
+            };
+            var item = new ResultItem { Id = "456", Title = "Match Point", UrlVideo = "http://test.com/video.mp4" };
+
+            var resultChannels = new ResultChannels
+            {
+                Results = new Collection<ResultItem> { item },
+                QueryInfo = new QueryInfo { TotalResults = 1 }
+            };
+            _apiClientMock.Setup(x => x.SearchAsync(It.IsAny<ApiQueryDto>(), It.IsAny<CancellationToken>()))
+                .ReturnsAsync(resultChannels.ToDto(new ApiQueryDto(), false));
+
+            _videoParserMock.Setup(x => x.ParseVideoInfo(It.IsAny<string>(), It.IsAny<string>(), It.IsAny<string>()))
+                .Returns(new VideoInfo { Title = "Match Point", Language = "deu" });
+
+            _fileNameBuilderServiceMock.Setup(x => x.GetSubscriptionBaseDirectory(It.IsAny<Subscription>(), It.IsAny<DownloadContext>()))
+                .Returns("/media/Filme");
+            _fileNameBuilderServiceMock.Setup(x => x.GenerateDownloadPaths(It.IsAny<VideoInfo>(), It.IsAny<Subscription>(), It.IsAny<DownloadContext>(), It.IsAny<FileType?>()))
+                .Returns(new DownloadPaths
+                {
+                    DirectoryPath = "/media/Filme/Match Point",
+                    MainFilePath = "/media/Filme/Match Point/Match Point.mkv",
+                    SubtitleFilePath = "/media/Filme/Match Point/Match Point.ttml",
+                    NfoFilePath = "/media/Filme/Match Point/Match Point.nfo",
+                    MainType = FileType.Video
+                });
+
+            // One instance for both calls - this is what the scanner's own cache does for two
+            // subscriptions reading the same folder in one run.
+            var sharedCache = new LocalEpisodeCache();
+            _localMediaScannerMock.Setup(x => x.ScanDirectory("/media/Filme", "Filme")).Returns(sharedCache);
+
+            // Act
+            var firstJobs = await _processor.GetJobsForSubscriptionAsync(first, false, CancellationToken.None);
+            var secondJobs = await _processor.GetJobsForSubscriptionAsync(second, false, CancellationToken.None);
+
+            // Assert
+            Assert.Single(firstJobs);
+            Assert.Empty(secondJobs);
+
+            // And nothing is written to history for the second one: the file is not there yet, it is
+            // only planned. Recording a plan as a finished download would tell every later run that
+            // a file exists which nobody ever wrote, should the first job fail.
+            _downloadHistoryRepositoryMock.Verify(
+                x => x.AddAsync(It.IsAny<string>(), It.IsAny<string>(), second.Id, It.IsAny<string>(), It.IsAny<string>(), It.IsAny<string>()),
+                Times.Never());
+        }
+
+        [Fact]
+        public async Task GetJobsForSubscriptionAsync_ShouldNotAddTwoItemsWritingTheSameFile()
+        {
+            // Arrange: an original-version track and a clear-speech track, both German. Neither
+            // carries a name tag - only audio description does - so both resolve to the very same
+            // ".deu.mka". In a real log this happened to every film with an English track: two
+            // identical AudioExtraction items, the second re-fetching what the first just wrote and
+            // adding a second, identical history row.
+            var subscription = new Subscription
+            {
+                Name = "TestSub",
+                Download = new DownloadSettings { DetectUndetectedSecondaryAudio = true },
+                Accessibility = new AccessibilitySettings
+                {
+                    AllowAudioDescription = false,
+                    DownloadClearSpeech = true,
+                    DetectUndetectedClearSpeech = true,
+                }
+            };
+            var item = new ResultItem
+            {
+                Id = "123",
+                Title = "TestTitle",
+                UrlVideoHd = "http://test.com/video_sendeton_1080p.mp4",
+                UrlWebsite = "https://www.ardmediathek.de/video/Y3JpZDovL2Rhc2Vyc3RlLmRlL2FiYzEyMw"
+            };
+
+            var resultChannels = new ResultChannels
+            {
+                Results = new Collection<ResultItem> { item },
+                QueryInfo = new QueryInfo { TotalResults = 1 }
+            };
+            _apiClientMock.Setup(x => x.SearchAsync(It.IsAny<ApiQueryDto>(), It.IsAny<CancellationToken>()))
+                .ReturnsAsync(resultChannels.ToDto(new ApiQueryDto(), false));
+
+            _videoParserMock.Setup(x => x.ParseVideoInfo(It.IsAny<string>(), It.IsAny<string>(), It.IsAny<string>()))
+                .Returns(new VideoInfo { Title = "TestTitle", Language = "deu" });
+
+            _fileNameBuilderServiceMock
+                .Setup(x => x.GenerateDownloadPaths(It.IsAny<VideoInfo>(), It.IsAny<Subscription>(), It.IsAny<DownloadContext>(), It.IsAny<FileType?>()))
+                .Returns(new DownloadPaths { DirectoryPath = "/tmp", MainFilePath = "/tmp/video.mkv" });
+
+            // A German original version - so it collides with the clear-speech track instead of
+            // landing on its own ".eng.mka".
+            _originalVersionLanguageResolverMock
+                .Setup(x => x.TryGetOriginalVersionLanguageAsync(item.UrlWebsite, It.IsAny<CancellationToken>()))
+                .ReturnsAsync("deu");
+
+            // Act
+            var jobs = await _processor.GetJobsForSubscriptionAsync(subscription, false, CancellationToken.None);
+
+            // Assert: the main video plus exactly one track, not two writing the same file.
+            Assert.Single(jobs);
+            var items = jobs[0].DownloadItems.ToList();
+            Assert.Equal(2, items.Count);
+            Assert.Equal(
+                items.Select(i => i.DestinationPath).Distinct(StringComparer.OrdinalIgnoreCase).Count(),
+                items.Count);
+            Assert.Single(items, i => i.DestinationPath == "/tmp/video.deu.mka");
+        }
+
+        [Fact]
+        public async Task GetJobsForSubscriptionAsync_ShouldStillDownloadAFilm_WhenTheTargetPathIsFree()
+        {
+            // Arrange: the counterpart - the scan saw *other* files in the same folder, but not the
+            // one this item would be written to. A path check that matched too eagerly here would
+            // silently stop new films from ever being downloaded.
+            var subscription = new Subscription
+            {
+                Id = Guid.NewGuid(),
+                Name = "Filme",
+                Download = new DownloadSettings { EnhancedDuplicateDetection = true }
+            };
+            var item = new ResultItem { Id = "789", Title = "Old Henry", UrlVideo = "http://test.com/video.mp4" };
+
+            var resultChannels = new ResultChannels
+            {
+                Results = new Collection<ResultItem> { item },
+                QueryInfo = new QueryInfo { TotalResults = 1 }
+            };
+            _apiClientMock.Setup(x => x.SearchAsync(It.IsAny<ApiQueryDto>(), It.IsAny<CancellationToken>()))
+                .ReturnsAsync(resultChannels.ToDto(new ApiQueryDto(), false));
+
+            _videoParserMock.Setup(x => x.ParseVideoInfo(It.IsAny<string>(), It.IsAny<string>(), It.IsAny<string>()))
+                .Returns(new VideoInfo { Title = "Old Henry", Language = "deu" });
+
+            _fileNameBuilderServiceMock.Setup(x => x.GetSubscriptionBaseDirectory(It.IsAny<Subscription>(), It.IsAny<DownloadContext>()))
+                .Returns("/media/Filme");
+            _fileNameBuilderServiceMock.Setup(x => x.GenerateDownloadPaths(It.IsAny<VideoInfo>(), It.IsAny<Subscription>(), It.IsAny<DownloadContext>(), It.IsAny<FileType?>()))
+                .Returns(new DownloadPaths
+                {
+                    DirectoryPath = "/media/Filme/Old Henry",
+                    MainFilePath = "/media/Filme/Old Henry/Old Henry.mkv",
+                    SubtitleFilePath = "/media/Filme/Old Henry/Old Henry.ttml",
+                    NfoFilePath = "/media/Filme/Old Henry/Old Henry.nfo",
+                    MainType = FileType.Video
+                });
+
+            var localCache = new LocalEpisodeCache();
+            localCache.AddFile("/media/Filme/Match Point/Match Point.mkv");
+            _localMediaScannerMock.Setup(x => x.ScanDirectory("/media/Filme", "Filme")).Returns(localCache);
+
+            // Act
+            var jobs = await _processor.GetJobsForSubscriptionAsync(subscription, false, CancellationToken.None);
+
+            // Assert
+            Assert.Single(jobs);
+            Assert.Equal("/media/Filme/Old Henry/Old Henry.mkv", jobs[0].DownloadItems.First().DestinationPath);
+        }
+
+        [Fact]
+        public async Task GetJobsForSubscriptionAsync_ShouldNotReAddHistory_IfFoundLocally_AndAlreadyRecorded()
+        {
+            // Arrange: an item that was already backfilled into history on a previous run (e.g. an
+            // Audiodeskription track downloaded before "AllowAudioDescription" was turned off). A
+            // subsequent subscription run - manual "Process" click, scheduled run, whatever - still
+            // sees it via local duplicate detection and must not touch history again: doing so would
+            // insert a fresh row with "now" as the timestamp, making the item jump back to the top of
+            // "Download Verlauf" as if it had just been downloaded, even though nothing happened.
+            var subscription = new Subscription
+            {
+                Id = Guid.NewGuid(),
+                Name = "TestSub",
+                Download = new DownloadSettings { EnhancedDuplicateDetection = true }
+            };
+            var item = new ResultItem { Id = "456", Title = "ExistingTitle" };
+
+            var resultChannels = new ResultChannels
+            {
+                Results = new Collection<ResultItem> { item },
+                QueryInfo = new QueryInfo { TotalResults = 1 }
+            };
+
+            _apiClientMock.Setup(x => x.SearchAsync(It.IsAny<ApiQueryDto>(), It.IsAny<CancellationToken>()))
+                .ReturnsAsync(resultChannels.ToDto(new ApiQueryDto(), false));
+
+            var videoInfo = new VideoInfo { Title = "ExistingTitle", Language = "deu", AbsoluteEpisodeNumber = 100 };
+            _videoParserMock.Setup(x => x.ParseVideoInfo(It.IsAny<string>(), It.IsAny<string>(), It.IsAny<string>()))
+                .Returns(videoInfo);
+
+            _fileNameBuilderServiceMock.Setup(x => x.GetSubscriptionBaseDirectory(It.IsAny<Subscription>(), It.IsAny<DownloadContext>()))
+                .Returns("/tmp/TestSub");
+
+            var localCache = new LocalEpisodeCache();
+            localCache.Add(null, null, 100, "path/to/file.mp4", "deu");
+            _localMediaScannerMock.Setup(x => x.ScanDirectory("/tmp/TestSub", "TestSub"))
+               .Returns(localCache);
+
+            // Already backfilled by an earlier run.
+            _downloadHistoryRepositoryMock
+                .Setup(x => x.ExistsByItemIdAndSubscriptionIdAsync("456", subscription.Id))
+                .ReturnsAsync(true);
+
+            // Act
+            var jobs = await _processor.GetJobsForSubscriptionAsync(subscription, false, CancellationToken.None);
+
+            // Assert
+            Assert.Empty(jobs);
+            _downloadHistoryRepositoryMock.Verify(
+                x => x.AddAsync(It.IsAny<string>(), It.IsAny<string>(), It.IsAny<Guid>(), It.IsAny<string>(), It.IsAny<string>(), It.IsAny<string>()),
+                Times.Never);
+        }
+
+        [Fact]
         public async Task GetJobsForSubscriptionAsync_ShouldSkip_AudioDescription_IfDisabled()
         {
             // Arrange
@@ -442,6 +1324,209 @@ namespace Jellyfin.Plugin.MediathekViewDL.Tests
 
             // Assert
             Assert.Empty(jobs);
+        }
+
+        [Fact]
+        public async Task GetJobsForSubscriptionAsync_ShouldSkip_RecognizedSeriesEpisode_WhenExcludeSeriesEnabled()
+        {
+            // Arrange
+            var subscription = new Subscription
+            {
+                Name = "TestSub",
+                Series = new SeriesSettings { ExcludeSeries = true }
+            };
+            var item = new ResultItem { Id = "123", Title = "Some Show S01E02" };
+
+            var resultChannels = new ResultChannels
+            {
+                Results = new Collection<ResultItem> { item },
+                QueryInfo = new QueryInfo { TotalResults = 1 }
+            };
+            _apiClientMock.Setup(x => x.SearchAsync(It.IsAny<ApiQueryDto>(), It.IsAny<CancellationToken>()))
+                .ReturnsAsync(resultChannels.ToDto(new ApiQueryDto(), false));
+
+            var videoInfo = new VideoInfo { Title = "Some Show S01E02", IsShow = true };
+            _videoParserMock.Setup(x => x.ParseVideoInfo(It.IsAny<string>(), It.IsAny<string>(), It.IsAny<string>()))
+                .Returns(videoInfo);
+
+            // Act
+            var jobs = await _processor.GetJobsForSubscriptionAsync(subscription, false, CancellationToken.None);
+
+            // Assert
+            Assert.Empty(jobs);
+        }
+
+        [Fact]
+        public async Task GetJobsForSubscriptionAsync_ShouldKeepItem_WhenExcludeSeriesEnabled_AndItemIsNotAShow()
+        {
+            // Arrange
+            var subscription = new Subscription
+            {
+                Name = "TestSub",
+                Series = new SeriesSettings { ExcludeSeries = true }
+            };
+            var item = new ResultItem
+            {
+                Id = "123",
+                Title = "Some Movie",
+                UrlVideo = "http://test.com/video.mp4"
+            };
+
+            var resultChannels = new ResultChannels
+            {
+                Results = new Collection<ResultItem> { item },
+                QueryInfo = new QueryInfo { TotalResults = 1 }
+            };
+            _apiClientMock.Setup(x => x.SearchAsync(It.IsAny<ApiQueryDto>(), It.IsAny<CancellationToken>()))
+                .ReturnsAsync(resultChannels.ToDto(new ApiQueryDto(), false));
+
+            var videoInfo = new VideoInfo { Title = "Some Movie", IsShow = false };
+            _videoParserMock.Setup(x => x.ParseVideoInfo(It.IsAny<string>(), It.IsAny<string>(), It.IsAny<string>()))
+                .Returns(videoInfo);
+
+            _fileNameBuilderServiceMock
+                .Setup(x => x.GenerateDownloadPaths(It.IsAny<VideoInfo>(), It.IsAny<Subscription>(), It.IsAny<DownloadContext>(), It.IsAny<FileType?>()))
+                .Returns(new DownloadPaths { DirectoryPath = "/tmp", MainFilePath = "/tmp/video.mp4" });
+
+            // Act
+            var jobs = await _processor.GetJobsForSubscriptionAsync(subscription, false, CancellationToken.None);
+
+            // Assert
+            Assert.Single(jobs);
+        }
+
+        [Fact]
+        public async Task GetJobsForSubscriptionAsync_ShouldSkip_AbsoluteOnlyEpisode_WhenAbsoluteNumberingDisallowed()
+        {
+            // Arrange
+            var subscription = new Subscription
+            {
+                Name = "TestSub",
+                Series = new SeriesSettings { EnforceSeriesParsing = true, AllowAbsoluteEpisodeNumbering = false }
+            };
+            var item = new ResultItem { Id = "123", Title = "Some Show - Episode 5", UrlVideo = "http://test.com/video.mp4" };
+
+            var resultChannels = new ResultChannels
+            {
+                Results = new Collection<ResultItem> { item },
+                QueryInfo = new QueryInfo { TotalResults = 1 }
+            };
+            _apiClientMock.Setup(x => x.SearchAsync(It.IsAny<ApiQueryDto>(), It.IsAny<CancellationToken>()))
+                .ReturnsAsync(resultChannels.ToDto(new ApiQueryDto(), false));
+
+            // Recognized as a show, but only via an absolute episode number - no season/episode pair.
+            var videoInfo = new VideoInfo { Title = "Some Show", IsShow = true, AbsoluteEpisodeNumber = 5 };
+            _videoParserMock.Setup(x => x.ParseVideoInfo(It.IsAny<string>(), It.IsAny<string>(), It.IsAny<string>()))
+                .Returns(videoInfo);
+
+            // Act
+            var jobs = await _processor.GetJobsForSubscriptionAsync(subscription, false, CancellationToken.None);
+
+            // Assert
+            Assert.Empty(jobs);
+        }
+
+        [Fact]
+        public async Task GetJobsForSubscriptionAsync_ShouldKeep_AbsoluteOnlyEpisode_WhenAbsoluteNumberingAllowed()
+        {
+            // Arrange
+            var subscription = new Subscription
+            {
+                Name = "TestSub",
+                Series = new SeriesSettings { EnforceSeriesParsing = true, AllowAbsoluteEpisodeNumbering = true }
+            };
+            var item = new ResultItem { Id = "123", Title = "Some Show - Episode 5", UrlVideo = "http://test.com/video.mp4" };
+
+            var resultChannels = new ResultChannels
+            {
+                Results = new Collection<ResultItem> { item },
+                QueryInfo = new QueryInfo { TotalResults = 1 }
+            };
+            _apiClientMock.Setup(x => x.SearchAsync(It.IsAny<ApiQueryDto>(), It.IsAny<CancellationToken>()))
+                .ReturnsAsync(resultChannels.ToDto(new ApiQueryDto(), false));
+
+            var videoInfo = new VideoInfo { Title = "Some Show", IsShow = true, AbsoluteEpisodeNumber = 5 };
+            _videoParserMock.Setup(x => x.ParseVideoInfo(It.IsAny<string>(), It.IsAny<string>(), It.IsAny<string>()))
+                .Returns(videoInfo);
+
+            _fileNameBuilderServiceMock
+                .Setup(x => x.GenerateDownloadPaths(It.IsAny<VideoInfo>(), It.IsAny<Subscription>(), It.IsAny<DownloadContext>(), It.IsAny<FileType?>()))
+                .Returns(new DownloadPaths { DirectoryPath = "/tmp", MainFilePath = "/tmp/video.mp4" });
+
+            // Act
+            var jobs = await _processor.GetJobsForSubscriptionAsync(subscription, false, CancellationToken.None);
+
+            // Assert
+            Assert.Single(jobs);
+        }
+
+        [Fact]
+        public async Task GetJobsForSubscriptionAsync_ShouldKeep_ProperlyNumberedEpisode_WhenAbsoluteNumberingDisallowed()
+        {
+            // Arrange: a real S/E match must never be caught by the absolute-numbering rejection.
+            var subscription = new Subscription
+            {
+                Name = "TestSub",
+                Series = new SeriesSettings { EnforceSeriesParsing = true, AllowAbsoluteEpisodeNumbering = false }
+            };
+            var item = new ResultItem { Id = "123", Title = "Some Show S01E05", UrlVideo = "http://test.com/video.mp4" };
+
+            var resultChannels = new ResultChannels
+            {
+                Results = new Collection<ResultItem> { item },
+                QueryInfo = new QueryInfo { TotalResults = 1 }
+            };
+            _apiClientMock.Setup(x => x.SearchAsync(It.IsAny<ApiQueryDto>(), It.IsAny<CancellationToken>()))
+                .ReturnsAsync(resultChannels.ToDto(new ApiQueryDto(), false));
+
+            var videoInfo = new VideoInfo { Title = "Some Show", IsShow = true, SeasonNumber = 1, EpisodeNumber = 5 };
+            _videoParserMock.Setup(x => x.ParseVideoInfo(It.IsAny<string>(), It.IsAny<string>(), It.IsAny<string>()))
+                .Returns(videoInfo);
+
+            _fileNameBuilderServiceMock
+                .Setup(x => x.GenerateDownloadPaths(It.IsAny<VideoInfo>(), It.IsAny<Subscription>(), It.IsAny<DownloadContext>(), It.IsAny<FileType?>()))
+                .Returns(new DownloadPaths { DirectoryPath = "/tmp", MainFilePath = "/tmp/video.mp4" });
+
+            // Act
+            var jobs = await _processor.GetJobsForSubscriptionAsync(subscription, false, CancellationToken.None);
+
+            // Assert
+            Assert.Single(jobs);
+        }
+
+        [Fact]
+        public async Task GetJobsForSubscriptionAsync_ShouldKeep_DateTitledShow_WhenAbsoluteNumberingDisallowed()
+        {
+            // Arrange: the parser also flags date-titled items as shows as a last resort. Those have
+            // no absolute number, so the absolute-numbering rejection must leave them alone.
+            var subscription = new Subscription
+            {
+                Name = "TestSub",
+                Series = new SeriesSettings { EnforceSeriesParsing = true, AllowAbsoluteEpisodeNumbering = false }
+            };
+            var item = new ResultItem { Id = "123", Title = "Tagesschau 27.08.2026", UrlVideo = "http://test.com/video.mp4" };
+
+            var resultChannels = new ResultChannels
+            {
+                Results = new Collection<ResultItem> { item },
+                QueryInfo = new QueryInfo { TotalResults = 1 }
+            };
+            _apiClientMock.Setup(x => x.SearchAsync(It.IsAny<ApiQueryDto>(), It.IsAny<CancellationToken>()))
+                .ReturnsAsync(resultChannels.ToDto(new ApiQueryDto(), false));
+
+            var videoInfo = new VideoInfo { Title = "Tagesschau", IsShow = true };
+            _videoParserMock.Setup(x => x.ParseVideoInfo(It.IsAny<string>(), It.IsAny<string>(), It.IsAny<string>()))
+                .Returns(videoInfo);
+
+            _fileNameBuilderServiceMock
+                .Setup(x => x.GenerateDownloadPaths(It.IsAny<VideoInfo>(), It.IsAny<Subscription>(), It.IsAny<DownloadContext>(), It.IsAny<FileType?>()))
+                .Returns(new DownloadPaths { DirectoryPath = "/tmp", MainFilePath = "/tmp/video.mp4" });
+
+            // Act
+            var jobs = await _processor.GetJobsForSubscriptionAsync(subscription, false, CancellationToken.None);
+
+            // Assert
+            Assert.Single(jobs);
         }
 
         [Fact]
@@ -535,6 +1620,11 @@ namespace Jellyfin.Plugin.MediathekViewDL.Tests
             _strmValidationServiceMock.Verify(x => x.ValidateUrlAsync("http://hd.mp4", It.IsAny<CancellationToken>()), Times.Once);
             _strmValidationServiceMock.Verify(x => x.ValidateUrlAsync("http://sd.mp4", It.IsAny<CancellationToken>()), Times.Once);
             _strmValidationServiceMock.Verify(x => x.ValidateUrlAsync("http://low.mp4", It.IsAny<CancellationToken>()), Times.Never);
+
+            // The item still carries the other known quality URLs as execution-time fallbacks, in
+            // case the chosen "http://sd.mp4" has since expired by the time the queue gets to it
+            // (see DownloadItem.FallbackSourceUrls).
+            Assert.Contains("http://low.mp4", job.DownloadItems.First().FallbackSourceUrls!);
         }
 
         [Fact]
@@ -781,8 +1871,6 @@ namespace Jellyfin.Plugin.MediathekViewDL.Tests
                 Download = new DownloadSettings
                 {
                     DetectUndetectedSecondaryAudio = true,
-                    DownloadOriginalVersionAudio = true,
-                    ResolveOriginalVersionLanguage = true,
                 }
             };
             var item = new ResultItem
@@ -822,6 +1910,155 @@ namespace Jellyfin.Plugin.MediathekViewDL.Tests
             // Assert
             Assert.Single(jobs);
             Assert.Contains(jobs[0].DownloadItems, i => i.Language == "eng");
+        }
+
+        [Fact]
+        public async Task TestSubscriptionAsync_ShouldExcludeItem_WhenRequiredAudioLanguageIsNotFound()
+        {
+            // Arrange: mirrors GetJobsForSubscriptionAsync_ShouldSkipItem_WhenRequiredAudioLanguageIsNotFound -
+            // the dry-run preview must agree with what a real run would actually download.
+            var subscription = new Subscription
+            {
+                Name = "TestSub",
+                Accessibility = new AccessibilitySettings { RequiredAudioLanguage = "eng" }
+            };
+            var item = new ResultItem
+            {
+                Id = "123",
+                Title = "TestTitle",
+                UrlVideo = "http://test.com/video.mp4"
+            };
+
+            var resultChannels = new ResultChannels
+            {
+                Results = new Collection<ResultItem> { item },
+                QueryInfo = new QueryInfo { TotalResults = 1 }
+            };
+
+            _apiClientMock
+                .Setup(x => x.SearchAsync(It.IsAny<ApiQueryDto>(), It.IsAny<CancellationToken>()))
+                .ReturnsAsync(resultChannels.ToDto(new ApiQueryDto(), false));
+
+            var videoInfo = new VideoInfo { Title = "TestTitle", Language = "deu" };
+            _videoParserMock
+                .Setup(x => x.ParseVideoInfo(It.IsAny<string>(), It.IsAny<string>(), It.IsAny<string>()))
+                .Returns(videoInfo);
+
+            _fileNameBuilderServiceMock
+                .Setup(x => x.GenerateDownloadPaths(It.IsAny<VideoInfo>(), It.IsAny<Subscription>(), It.IsAny<DownloadContext>(), It.IsAny<FileType?>()))
+                .Returns(new DownloadPaths { DirectoryPath = "/tmp", MainFilePath = "/tmp/video.mp4" });
+
+            // Act
+            var results = new List<ResultItemDto>();
+            await foreach (var result in _processor.TestSubscriptionAsync(subscription, CancellationToken.None))
+            {
+                results.Add(result);
+            }
+
+            // Assert
+            Assert.Empty(results);
+        }
+
+        [Fact]
+        public async Task TestSubscriptionAsync_ShouldIncludeItem_WhenMainTrackAlreadyMatchesRequiredAudioLanguage()
+        {
+            // Arrange
+            var subscription = new Subscription
+            {
+                Name = "TestSub",
+                Accessibility = new AccessibilitySettings { RequiredAudioLanguage = "eng" }
+            };
+            var item = new ResultItem
+            {
+                Id = "123",
+                Title = "TestTitle (Originalversion)",
+                UrlVideo = "http://test.com/video.mp4"
+            };
+
+            var resultChannels = new ResultChannels
+            {
+                Results = new Collection<ResultItem> { item },
+                QueryInfo = new QueryInfo { TotalResults = 1 }
+            };
+
+            _apiClientMock
+                .Setup(x => x.SearchAsync(It.IsAny<ApiQueryDto>(), It.IsAny<CancellationToken>()))
+                .ReturnsAsync(resultChannels.ToDto(new ApiQueryDto(), false));
+
+            var videoInfo = new VideoInfo { Title = "TestTitle", Language = "eng" };
+            _videoParserMock
+                .Setup(x => x.ParseVideoInfo(It.IsAny<string>(), It.IsAny<string>(), It.IsAny<string>()))
+                .Returns(videoInfo);
+
+            _fileNameBuilderServiceMock
+                .Setup(x => x.GenerateDownloadPaths(It.IsAny<VideoInfo>(), It.IsAny<Subscription>(), It.IsAny<DownloadContext>(), It.IsAny<FileType?>()))
+                .Returns(new DownloadPaths { DirectoryPath = "/tmp", MainFilePath = "/tmp/video.mp4" });
+
+            // Act
+            var results = new List<ResultItemDto>();
+            await foreach (var result in _processor.TestSubscriptionAsync(subscription, CancellationToken.None))
+            {
+                results.Add(result);
+            }
+
+            // Assert
+            Assert.Single(results);
+        }
+
+        [Fact]
+        public async Task TestSubscriptionAsync_ShouldIncludeItem_WhenRequiredAudioLanguageIsFoundViaWorkaroundDetection()
+        {
+            // Arrange: mirrors GetJobsForSubscriptionAsync_ShouldKeepItem_WhenRequiredAudioLanguageIsFoundViaWorkaroundDetection -
+            // the dry-run preview must find the same URL-derived secondary track a real run would.
+            var subscription = new Subscription
+            {
+                Name = "TestSub",
+                Accessibility = new AccessibilitySettings { RequiredAudioLanguage = "eng" },
+                Download = new DownloadSettings
+                {
+                    DetectUndetectedSecondaryAudio = true,
+                }
+            };
+            var item = new ResultItem
+            {
+                Id = "123",
+                Title = "TestTitle",
+                UrlVideoHd = "http://test.com/video_sendeton_1080p.mp4",
+                UrlWebsite = "https://www.ardmediathek.de/video/Y3JpZDovL2Rhc2Vyc3RlLmRlL2FiYzEyMw"
+            };
+
+            var resultChannels = new ResultChannels
+            {
+                Results = new Collection<ResultItem> { item },
+                QueryInfo = new QueryInfo { TotalResults = 1 }
+            };
+
+            _apiClientMock
+                .Setup(x => x.SearchAsync(It.IsAny<ApiQueryDto>(), It.IsAny<CancellationToken>()))
+                .ReturnsAsync(resultChannels.ToDto(new ApiQueryDto(), false));
+
+            var videoInfo = new VideoInfo { Title = "TestTitle", Language = "deu" };
+            _videoParserMock
+                .Setup(x => x.ParseVideoInfo(It.IsAny<string>(), It.IsAny<string>(), It.IsAny<string>()))
+                .Returns(videoInfo);
+
+            _fileNameBuilderServiceMock
+                .Setup(x => x.GenerateDownloadPaths(It.IsAny<VideoInfo>(), It.IsAny<Subscription>(), It.IsAny<DownloadContext>(), It.IsAny<FileType?>()))
+                .Returns(new DownloadPaths { DirectoryPath = "/tmp", MainFilePath = "/tmp/video.mkv" });
+
+            _originalVersionLanguageResolverMock
+                .Setup(x => x.TryGetOriginalVersionLanguageAsync(item.UrlWebsite, It.IsAny<CancellationToken>()))
+                .ReturnsAsync("eng");
+
+            // Act
+            var results = new List<ResultItemDto>();
+            await foreach (var result in _processor.TestSubscriptionAsync(subscription, CancellationToken.None))
+            {
+                results.Add(result);
+            }
+
+            // Assert
+            Assert.Single(results);
         }
     }
 }

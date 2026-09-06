@@ -19,61 +19,63 @@ public record BaseDownloadSettings
     public bool UseStreamingUrlFiles { get; init; }
 
     /// <summary>
+    /// Gets which language versions are stored at all - every one that is found, or only the ones
+    /// listed in <see cref="SelectedAudioLanguages"/>.
+    /// </summary>
+    public AudioLanguageMode AudioLanguageMode { get; init; } = AudioLanguageMode.All;
+
+    /// <summary>
+    /// Gets the languages to keep when <see cref="AudioLanguageMode"/> is
+    /// <see cref="AudioLanguageMode.Selected"/>: ISO 639 codes separated by commas (e.g.
+    /// "deu, eng"). Two- and three-letter codes are both accepted and normalized to the
+    /// three-letter form; an empty list keeps nothing and is treated as "no filter configured".
+    /// </summary>
+    public string? SelectedAudioLanguages { get; init; }
+
+    /// <summary>
     /// Gets a value indicating whether to download the full video for secondary audio languages.
     /// If false, only the audio track will be extracted for secondary languages.
     /// </summary>
     public bool DownloadFullVideoForSecondaryAudio { get; init; }
 
     /// <summary>
-    /// Gets a value indicating whether to detect and download secondary audio tracks (original version,
-    /// audio description, "klare Sprache") that MediathekViewWeb's search index doesn't surface as a
-    /// separate result - derived directly from the main video's URL. Downloaded as separate files next
-    /// to the main video, the same way a secondary-language item found via the API is handled.
+    /// Gets a value indicating whether to detect additional *language* versions that MediathekViewWeb's
+    /// search index doesn't surface as a separate result - derived directly from the main video's URL.
+    /// Downloaded as separate files next to the main video, the same way a secondary-language item found
+    /// via the API is handled. Audio description and "klare Sprache" have their own, separate switch in
+    /// <see cref="AccessibilitySettings.DetectUndetectedAudioDescription"/> and
+    /// <see cref="AccessibilitySettings.DetectUndetectedClearSpeech"/>.
     /// </summary>
     public bool DetectUndetectedSecondaryAudio { get; init; }
 
     /// <summary>
     /// Gets a value indicating whether to detect and merge sibling MediathekViewWeb search results that
-    /// represent the same episode with a different audio track (foreign-language original version,
-    /// audio description, or "klare Sprache") into one download job with multiple audio tracks, instead
-    /// of downloading them as separate items that collide on the same destination path. Confirmed
-    /// necessary for arte (crawled once per channel variant, e.g. "ARTE.DE"/"ARTE.FR", plus separate
-    /// rows for markers like "(Originalversion)"/"(Audiodeskription)") and for ZDF/ZDFneo/3sat (crawled
-    /// once per language, with the language named directly in the title, e.g. "(Englisch)"). Independent
-    /// from <see cref="DetectUndetectedSecondaryAudio"/>, which derives variants from a single URL's own
-    /// tokens (ARD) rather than from other search results - the two can be enabled together.
+    /// represent the same episode in a different language into one download job with multiple audio
+    /// tracks, instead of downloading them as separate items that collide on the same destination path.
+    /// Confirmed
+    /// necessary for arte (crawled once per channel variant, e.g. "ARTE.DE"/"ARTE.FR") and for
+    /// ZDF/ZDFneo/3sat (crawled once per language, with the language named directly in the title, e.g.
+    /// "(Englisch)"). Independent from <see cref="DetectUndetectedSecondaryAudio"/>, which derives
+    /// variants from a single URL's own tokens (ARD) rather than from other search results - the two can
+    /// be enabled together. Audio description and "klare Sprache" have their own, separate switch in
+    /// <see cref="AccessibilitySettings.DetectCrossResultAudioDescription"/> and
+    /// <see cref="AccessibilitySettings.DetectCrossResultClearSpeech"/>.
     /// </summary>
     public bool DetectCrossResultAudioVariants { get; init; }
 
     /// <summary>
-    /// Gets a value indicating whether to download a detected original-version (different-language) audio
-    /// track. Only relevant when <see cref="DetectUndetectedSecondaryAudio"/> or
-    /// <see cref="DetectCrossResultAudioVariants"/> is enabled.
+    /// Gets a value indicating whether a newly found language version of an episode that already
+    /// exists locally is attached to that existing video as an extra audio track, instead of being
+    /// downloaded as a second, near-duplicate video file. The existing video file itself is never
+    /// touched or rewritten.
     /// </summary>
-    public bool DownloadOriginalVersionAudio { get; init; } = true;
-
-    /// <summary>
-    /// Gets a value indicating whether to download a detected audio-description track (narrated audio for
-    /// visually impaired viewers, same language as the main track). Only relevant when
-    /// <see cref="DetectUndetectedSecondaryAudio"/> or <see cref="DetectCrossResultAudioVariants"/> is enabled.
-    /// </summary>
-    public bool DownloadAudioDescriptionAudio { get; init; }
-
-    /// <summary>
-    /// Gets a value indicating whether to download a detected "klare Sprache" (speech-optimized) audio
-    /// track, same language as the main track. Only relevant when <see cref="DetectUndetectedSecondaryAudio"/>
-    /// or <see cref="DetectCrossResultAudioVariants"/> is enabled.
-    /// </summary>
-    public bool DownloadClearSpeechAudio { get; init; }
-
-    /// <summary>
-    /// Gets a value indicating whether to resolve the real spoken language of an "Originalversion"
-    /// audio track via the broadcaster's own API (currently ARD's page-gateway API and arte's
-    /// player-config API), instead of tagging it with the generic "und" placeholder. Applies both to
-    /// tracks found via <see cref="DetectUndetectedSecondaryAudio"/> and to items MediathekViewWeb's
-    /// search API already returns as a distinct, title-marked original-version result.
-    /// </summary>
-    public bool ResolveOriginalVersionLanguage { get; init; } = true;
+    /// <remarks>
+    /// Requires <see cref="EnhancedDuplicateDetection"/>: that is what reads the library in the first
+    /// place, and without it the plugin cannot know an episode is already there. The settings UI
+    /// refuses to save the combination "on without duplicate detection" rather than letting it fail
+    /// silently at download time.
+    /// </remarks>
+    public bool AddAudioToExistingEpisodes { get; init; }
 
     /// <summary>
     /// Gets a value indicating whether to build a clean audio track label from language, codec, and

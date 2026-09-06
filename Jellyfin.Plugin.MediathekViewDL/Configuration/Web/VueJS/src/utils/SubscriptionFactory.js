@@ -2,6 +2,7 @@ export const SubscriptionFactory = {
   createDefault: (defaults = {}) => ({
     Name: '',
     IsEnabled: true,
+    IsVirtual: false,
     Search: {
       Criteria: [{ Fields: ['Title', 'Topic'], Query: '', IsExclude: false }],
       MinDurationMinutes: defaults.SearchSettings?.MinDurationMinutes || null,
@@ -17,16 +18,16 @@ export const SubscriptionFactory = {
       EnhancedDuplicateDetection: defaults.DownloadSettings?.EnhancedDuplicateDetection || false,
       QualityCheckWithUrl: defaults.DownloadSettings?.QualityCheckWithUrl || false,
       DownloadFullVideoForSecondaryAudio: defaults.DownloadSettings?.DownloadFullVideoForSecondaryAudio || false,
+      AudioLanguageMode: defaults.DownloadSettings?.AudioLanguageMode ?? 0,
+      SelectedAudioLanguages: defaults.DownloadSettings?.SelectedAudioLanguages || '',
       DetectUndetectedSecondaryAudio: defaults.DownloadSettings?.DetectUndetectedSecondaryAudio || false,
       DetectCrossResultAudioVariants: defaults.DownloadSettings?.DetectCrossResultAudioVariants || false,
-      DownloadOriginalVersionAudio: defaults.DownloadSettings?.DownloadOriginalVersionAudio ?? true,
-      DownloadAudioDescriptionAudio: defaults.DownloadSettings?.DownloadAudioDescriptionAudio || false,
-      DownloadClearSpeechAudio: defaults.DownloadSettings?.DownloadClearSpeechAudio || false,
-      ResolveOriginalVersionLanguage: defaults.DownloadSettings?.ResolveOriginalVersionLanguage ?? true,
+      AddAudioToExistingEpisodes: defaults.DownloadSettings?.AddAudioToExistingEpisodes || false,
       CleanAudioTrackLabels: defaults.DownloadSettings?.CleanAudioTrackLabels || false
     },
     Series: {
       EnforceSeriesParsing: defaults.SeriesSettings?.EnforceSeriesParsing || false,
+      ExcludeSeries: defaults.SeriesSettings?.ExcludeSeries || false,
       AllowAbsoluteEpisodeNumbering: defaults.SeriesSettings?.AllowAbsoluteEpisodeNumbering || false,
       TreatNonEpisodesAsExtras: defaults.SeriesSettings?.TreatNonEpisodesAsExtras || false,
       SaveTrailers: defaults.SeriesSettings?.SaveTrailers ?? true,
@@ -36,6 +37,8 @@ export const SubscriptionFactory = {
     },
     Metadata: {
       OriginalLanguage: defaults.MetadataSettings?.OriginalLanguage || '',
+      UndefinedOriginalVersionHandling: defaults.MetadataSettings?.UndefinedOriginalVersionHandling ?? 1,
+      BackfillAudioLanguages: defaults.MetadataSettings?.BackfillAudioLanguages ?? true,
       CreateNfo: defaults.MetadataSettings?.CreateNfo || false,
       AppendDateToTitle: defaults.MetadataSettings?.AppendDateToTitle || false,
       KeepOriginalTitle: defaults.MetadataSettings?.KeepOriginalTitle || false,
@@ -43,6 +46,13 @@ export const SubscriptionFactory = {
     },
     Accessibility: {
       AllowAudioDescription: defaults.AccessibilitySettings?.AllowAudioDescription || false,
+      DownloadClearSpeech: defaults.AccessibilitySettings?.DownloadClearSpeech ?? false,
+      DetectUndetectedAudioDescription: defaults.AccessibilitySettings?.DetectUndetectedAudioDescription || false,
+      DetectCrossResultAudioDescription: defaults.AccessibilitySettings?.DetectCrossResultAudioDescription || false,
+      AddAudioDescriptionToExistingEpisodes: defaults.AccessibilitySettings?.AddAudioDescriptionToExistingEpisodes || false,
+      DetectUndetectedClearSpeech: defaults.AccessibilitySettings?.DetectUndetectedClearSpeech || false,
+      DetectCrossResultClearSpeech: defaults.AccessibilitySettings?.DetectCrossResultClearSpeech || false,
+      AddClearSpeechToExistingEpisodes: defaults.AccessibilitySettings?.AddClearSpeechToExistingEpisodes || false,
       AllowSignLanguage: defaults.AccessibilitySettings?.AllowSignLanguage || false,
       RequiredAudioLanguage: defaults.AccessibilitySettings?.RequiredAudioLanguage || ''
     }

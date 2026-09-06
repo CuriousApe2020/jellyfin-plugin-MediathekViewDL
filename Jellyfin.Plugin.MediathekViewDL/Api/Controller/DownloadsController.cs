@@ -287,8 +287,8 @@ public class DownloadsController : ControllerBase
 
         job.DownloadItems.Add(new DownloadItem { SourceUrl = videoUrl, DestinationPath = paths.MainFilePath, JobType = DownloadType.FFmpegDownload, CleanAudioTrackLabel = config.SubscriptionDefaults.DownloadSettings.CleanAudioTrackLabels });
 
-        await AddDetectedSecondaryAudioItemsAsync(job, item, videoUrl, paths.MainFilePath, config.SubscriptionDefaults.DownloadSettings).ConfigureAwait(false);
-        await AddCrossResultAudioVariantItemsAsync(job, item, videoInfo, paths.MainFilePath, config.SubscriptionDefaults.DownloadSettings, HttpContext.RequestAborted).ConfigureAwait(false);
+        await AddDetectedSecondaryAudioItemsAsync(job, item, videoUrl, paths.MainFilePath, config.SubscriptionDefaults.MetadataSettings, config.SubscriptionDefaults.DownloadSettings, config.SubscriptionDefaults.AccessibilitySettings).ConfigureAwait(false);
+        await AddCrossResultAudioVariantItemsAsync(job, item, videoInfo, paths.MainFilePath, config.SubscriptionDefaults.MetadataSettings, config.SubscriptionDefaults.DownloadSettings, config.SubscriptionDefaults.AccessibilitySettings, HttpContext.RequestAborted).ConfigureAwait(false);
 
         if (subtitleUrl is not null)
         {
@@ -394,8 +394,8 @@ public class DownloadsController : ControllerBase
         }
         else
         {
-            await AddDetectedSecondaryAudioItemsAsync(job, item, videoUrl, videoDestinationPath, config.SubscriptionDefaults.DownloadSettings).ConfigureAwait(false);
-            await AddCrossResultAudioVariantItemsAsync(job, item, videoInfo, videoDestinationPath, config.SubscriptionDefaults.DownloadSettings, HttpContext.RequestAborted).ConfigureAwait(false);
+            await AddDetectedSecondaryAudioItemsAsync(job, item, videoUrl, videoDestinationPath, config.SubscriptionDefaults.MetadataSettings, config.SubscriptionDefaults.DownloadSettings, config.SubscriptionDefaults.AccessibilitySettings).ConfigureAwait(false);
+            await AddCrossResultAudioVariantItemsAsync(job, item, videoInfo, videoDestinationPath, config.SubscriptionDefaults.MetadataSettings, config.SubscriptionDefaults.DownloadSettings, config.SubscriptionDefaults.AccessibilitySettings, HttpContext.RequestAborted).ConfigureAwait(false);
         }
 
         if (subtitleUrl is not null)
@@ -430,32 +430,61 @@ public class DownloadsController : ControllerBase
     /// <param name="item">The item being downloaded, used to resolve the original-version language.</param>
     /// <param name="videoUrl">The resolved main video URL.</param>
     /// <param name="mainFilePath">The destination path of the main video file.</param>
+    /// <param name="metadataSettings">The metadata defaults deciding the configured original language
+    /// and whether an undetermined original version may be stored at all.</param>
     /// <param name="downloadSettings">The download settings that decide which kinds are enabled.</param>
+    /// <param name="accessibilitySettings">The accessibility defaults deciding whether audio-description
+    /// and clear-speech tracks are collected.</param>
     /// <returns>A task that completes once all detected items have been queued.</returns>
+    /// <remarks>
+    /// The language selection is applied to these *additional* tracks only. The item itself was
+    /// picked by hand in the UI, so it is downloaded whatever its language - a manual download means
+    /// "fetch this one", not "fetch it if it matches my subscription defaults".
+    /// </remarks>
     private async Task AddDetectedSecondaryAudioItemsAsync(
         DownloadJob job,
         ResultItemDto item,
         string videoUrl,
         string mainFilePath,
-        BaseDownloadSettings downloadSettings)
+        MetadataSettings metadataSettings,
+        BaseDownloadSettings downloadSettings,
+        AccessibilitySettings accessibilitySettings)
     {
+        var languages = AudioLanguageSelection.From(downloadSettings);
+
         foreach (var candidate in SecondaryAudioUrlHelper.DetectCandidates(videoUrl))
         {
-            if (!SecondaryAudioUrlHelper.IsKindEnabled(downloadSettings, candidate.Kind))
+            if (!SecondaryAudioUrlHelper.IsKindEnabled(downloadSettings, accessibilitySettings, candidate.Kind, SecondaryAudioDetectionSource.UrlDerived))
             {
                 continue;
             }
 
-            var isOriginalVersion = candidate.Kind == SecondaryAudioKind.OriginalVersion;
-            string? candidateLang;
-            if (isOriginalVersion && downloadSettings.ResolveOriginalVersionLanguage)
+            var candidateLang = candidate.LanguageCode;
+            if (candidate.Kind == SecondaryAudioKind.OriginalVersion)
             {
                 _logger.LogInformation("Resolving original-version language for '{Title}' using UrlWebsite '{UrlWebsite}'.", item.Title, item.UrlWebsite ?? "(null)");
-                candidateLang = (await _originalVersionLanguageResolver.TryGetOriginalVersionLanguageAsync(item.UrlWebsite, HttpContext.RequestAborted).ConfigureAwait(false)) ?? candidate.LanguageCode;
-            }
-            else
-            {
-                candidateLang = candidate.LanguageCode;
+                var resolvedLang = await _originalVersionLanguageResolver.TryGetOriginalVersionLanguageAsync(item.UrlWebsite, HttpContext.RequestAborted).ConfigureAwait(false);
+
+                // Broadcaster first, then the configured fallback language, then either the "und"
+                // placeholder or nothing at all - the same order and rules the subscription path uses.
+                var decision = OriginalVersionLanguagePolicy.Decide(
+                    resolvedLang,
+                    metadataSettings.OriginalLanguage,
+                    metadataSettings.UndefinedOriginalVersionHandling);
+
+                if (decision.IsSkipped)
+                {
+                    _logger.LogInformation("Skipping a secondary audio track of '{Title}': {Reason}", item.Title, decision.SkipReason);
+                    continue;
+                }
+
+                candidateLang = decision.LanguageCode!;
+
+                if (!OriginalVersionLanguagePolicy.IsUndefined(candidateLang) && !languages.Allows(candidateLang))
+                {
+                    _logger.LogDebug("Skipping the '{Language}' audio track of '{Title}': not among the selected languages.", candidateLang, item.Title);
+                    continue;
+                }
             }
 
             // Standalone file next to the main video (e.g. "Title.eng.mka"), same naming convention as a
@@ -488,7 +517,11 @@ public class DownloadsController : ControllerBase
     /// <param name="item">The item being downloaded.</param>
     /// <param name="videoInfo">The parsed video info for <paramref name="item"/>.</param>
     /// <param name="mainFilePath">The destination path of the main video file.</param>
+    /// <param name="metadataSettings">The metadata defaults deciding the configured original language
+    /// and whether an undetermined original version may be stored at all.</param>
     /// <param name="downloadSettings">The download settings that decide whether this is enabled and which kinds are allowed.</param>
+    /// <param name="accessibilitySettings">The accessibility defaults deciding whether audio-description
+    /// and clear-speech tracks are collected.</param>
     /// <param name="cancellationToken">The cancellation token.</param>
     /// <returns>A task that completes once all grouped-in items have been queued.</returns>
     private async Task AddCrossResultAudioVariantItemsAsync(
@@ -496,13 +529,18 @@ public class DownloadsController : ControllerBase
         ResultItemDto item,
         VideoInfo videoInfo,
         string mainFilePath,
+        MetadataSettings metadataSettings,
         BaseDownloadSettings downloadSettings,
+        AccessibilitySettings accessibilitySettings,
         CancellationToken cancellationToken)
     {
-        if (!downloadSettings.DetectCrossResultAudioVariants || string.IsNullOrWhiteSpace(item.Topic))
+        if (!SecondaryAudioUrlHelper.AnyCrossResultDetectionEnabled(downloadSettings, accessibilitySettings)
+            || string.IsNullOrWhiteSpace(item.Topic))
         {
             return;
         }
+
+        var languages = AudioLanguageSelection.From(downloadSettings);
 
         var query = new ApiQueryDto
         {
@@ -540,11 +578,24 @@ public class DownloadsController : ControllerBase
                 continue;
             }
 
-            if (candidateInfo.Language == "und" && downloadSettings.ResolveOriginalVersionLanguage)
+            if (OriginalVersionLanguagePolicy.IsUndefined(candidateInfo.Language))
             {
-                candidateInfo.Language = (await _originalVersionLanguageResolver
+                var resolved = await _originalVersionLanguageResolver
                     .TryGetOriginalVersionLanguageAsync(candidateItem.UrlWebsite, cancellationToken)
-                    .ConfigureAwait(false)) ?? candidateInfo.Language;
+                    .ConfigureAwait(false);
+
+                var decision = OriginalVersionLanguagePolicy.Decide(
+                    resolved,
+                    metadataSettings.OriginalLanguage,
+                    metadataSettings.UndefinedOriginalVersionHandling);
+
+                if (decision.IsSkipped)
+                {
+                    _logger.LogInformation("Skipping the original-version row '{Title}': {Reason}", candidateItem.Title, decision.SkipReason);
+                    continue;
+                }
+
+                candidateInfo.Language = decision.LanguageCode!;
             }
 
             candidates.Add((candidateItem, candidateInfo));
@@ -567,8 +618,19 @@ public class DownloadsController : ControllerBase
                 continue;
             }
 
-            if (!SecondaryAudioUrlHelper.IsKindEnabled(downloadSettings, secondary.Kind))
+            if (!SecondaryAudioUrlHelper.IsKindEnabled(downloadSettings, accessibilitySettings, secondary.Kind, SecondaryAudioDetectionSource.CrossResult))
             {
+                continue;
+            }
+
+            if (secondary.Kind == SecondaryAudioKind.OriginalVersion
+                && !OriginalVersionLanguagePolicy.IsUndefined(secondary.VideoInfo.Language)
+                && !languages.Allows(secondary.VideoInfo.Language))
+            {
+                _logger.LogDebug(
+                    "Skipping the '{Language}' audio track of '{Title}': not among the selected languages.",
+                    secondary.VideoInfo.Language,
+                    secondary.Item.Title);
                 continue;
             }
 

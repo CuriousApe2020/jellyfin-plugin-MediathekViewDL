@@ -1,5 +1,5 @@
 <script setup>
-import { ref, computed, onMounted } from 'vue'
+import { ref, computed, watch, onMounted } from 'vue'
 import ApiService from "../../utils/ApiService.js";
 
 const Dashboard = window.Dashboard ?? null
@@ -44,13 +44,12 @@ const defMaxDuration = ref('')
 
 // Subscription Defaults - Download
 const defUseStreamingUrlFiles = ref(false)
+const defAudioLanguageMode = ref(0)
+const defSelectedAudioLanguages = ref('')
 const defDownloadFullVideoSecondaryAudio = ref(false)
 const defDetectUndetectedSecondaryAudio = ref(false)
 const defDetectCrossResultAudioVariants = ref(false)
-const defDownloadOriginalVersionAudio = ref(true)
-const defDownloadAudioDescriptionAudio = ref(false)
-const defDownloadClearSpeechAudio = ref(false)
-const defResolveOriginalVersionLanguage = ref(true)
+const defAddAudioToExistingEpisodes = ref(false)
 const defCleanAudioTrackLabels = ref(false)
 const defAlwaysCreateSubfolder = ref(false)
 const defEnhancedDuplicateDetection = ref(false)
@@ -59,6 +58,7 @@ const defQualityCheckWithUrl = ref(false)
 
 // Subscription Defaults - Series
 const defEnforceSeries = ref(false)
+const defExcludeSeries = ref(false)
 const defAllowAbsoluteEpisodeNumbering = ref(false)
 const defTreatNonEpisodesAsExtras = ref(false)
 const defSaveExtrasAsStrm = ref(false)
@@ -68,6 +68,8 @@ const defSaveGenericExtras = ref(true)
 
 // Subscription Defaults - Metadata
 const defOriginalLanguage = ref('')
+const defUndefinedOvHandling = ref(1)
+const defBackfillAudioLanguages = ref(true)
 const defCreateNfo = ref(false)
 const defAppendDateToTitle = ref(false)
 const defKeepOriginalTitle = ref(false)
@@ -75,12 +77,62 @@ const defAppendTimeToTitle = ref(false)
 
 // Subscription Defaults - Accessibility
 const defAllowAudioDesc = ref(false)
+const defDownloadClearSpeech = ref(false)
+const defDetectUndetectedAudioDescription = ref(false)
+const defDetectCrossResultAudioDescription = ref(false)
+const defAddAudioDescriptionToExistingEpisodes = ref(false)
+const defDetectUndetectedClearSpeech = ref(false)
+const defDetectCrossResultClearSpeech = ref(false)
+const defAddClearSpeechToExistingEpisodes = ref(false)
 const defAllowSignLanguage = ref(false)
 const defRequiredAudioLanguage = ref('')
 
 // Maintenance
 const enableStrmCleanup = ref(false)
 const allowDownloadOnUnknownDiskSpace = ref(false)
+
+// The plugin config can deliver enums as numbers or as names, depending on how the host serializes
+// them - normalize to the numeric form the radio buttons bind to.
+const AUDIO_LANGUAGE_MODE = { All: 0, Selected: 1 }
+const UNDEFINED_OV_HANDLING = { UseFallbackLanguage: 0, StoreAsUndetermined: 1, SkipTrack: 2 }
+
+function toEnumValue(value, names, fallback) {
+  if (typeof value === 'number') {
+    return value
+  }
+  if (typeof value === 'string' && value in names) {
+    return names[value]
+  }
+  return fallback
+}
+
+const duplicateDetectionMessage = 'Ohne "Erweiterte Duplikaterkennung" sieht das Plugin nicht, welche Folgen bereits auf der Platte liegen. '
+  + 'Tonspuren, die erst in einem späteren Lauf auftauchen, landen dann als zweites vollständiges Video statt als Tonspur neben der vorhandenen Folge. '
+  + 'Bitte die Duplikaterkennung einschalten oder das nachträgliche Hinzufügen abwählen.'
+
+// Attaching a track to an episode that is already on disk needs the library scan; without it the
+// plugin cannot know the episode is there and would fetch a second video instead.
+const duplicateDetectionConflict = computed(() =>
+  (defAddAudioToExistingEpisodes.value
+    || defAddAudioDescriptionToExistingEpisodes.value
+    || defAddClearSpeechToExistingEpisodes.value)
+  && !defEnhancedDuplicateDetection.value)
+
+// The red note sits next to the option that caused it, which is easy to miss on a page this long -
+// so the moment the two settings start contradicting each other, say so in front of everything else.
+const showDuplicateWarning = ref(false)
+watch(duplicateDetectionConflict, (isConflicting, wasConflicting) => {
+  if (isConflicting && !wasConflicting) {
+    showDuplicateWarning.value = true
+  } else if (!isConflicting) {
+    showDuplicateWarning.value = false
+  }
+})
+
+function enableDuplicateDetection() {
+  defEnhancedDuplicateDetection.value = true
+  showDuplicateWarning.value = false
+}
 
 // Computed
 const searchTotalItems = computed(() => {
@@ -140,13 +192,12 @@ async function loadConfig() {
     defMaxDuration.value = defSearch.MaxDurationMinutes ?? ''
 
     defUseStreamingUrlFiles.value = defDl.UseStreamingUrlFiles ?? false
+    defAudioLanguageMode.value = toEnumValue(defDl.AudioLanguageMode, AUDIO_LANGUAGE_MODE, 0)
+    defSelectedAudioLanguages.value = defDl.SelectedAudioLanguages ?? ''
     defDownloadFullVideoSecondaryAudio.value = defDl.DownloadFullVideoForSecondaryAudio ?? false
     defDetectUndetectedSecondaryAudio.value = defDl.DetectUndetectedSecondaryAudio ?? false
     defDetectCrossResultAudioVariants.value = defDl.DetectCrossResultAudioVariants ?? false
-    defDownloadOriginalVersionAudio.value = defDl.DownloadOriginalVersionAudio ?? true
-    defDownloadAudioDescriptionAudio.value = defDl.DownloadAudioDescriptionAudio ?? false
-    defDownloadClearSpeechAudio.value = defDl.DownloadClearSpeechAudio ?? false
-    defResolveOriginalVersionLanguage.value = defDl.ResolveOriginalVersionLanguage !== undefined ? defDl.ResolveOriginalVersionLanguage : true
+    defAddAudioToExistingEpisodes.value = defDl.AddAudioToExistingEpisodes ?? false
     defCleanAudioTrackLabels.value = defDl.CleanAudioTrackLabels ?? false
     defAlwaysCreateSubfolder.value = defDl.AlwaysCreateSubfolder ?? false
     defEnhancedDuplicateDetection.value = defDl.EnhancedDuplicateDetection ?? false
@@ -154,6 +205,7 @@ async function loadConfig() {
     defQualityCheckWithUrl.value = defDl.QualityCheckWithUrl ?? false
 
     defEnforceSeries.value = defSeries.EnforceSeriesParsing ?? false
+    defExcludeSeries.value = defSeries.ExcludeSeries ?? false
     defAllowAbsoluteEpisodeNumbering.value = defSeries.AllowAbsoluteEpisodeNumbering ?? false
     defTreatNonEpisodesAsExtras.value = defSeries.TreatNonEpisodesAsExtras ?? false
     defSaveExtrasAsStrm.value = defSeries.SaveExtrasAsStrm ?? false
@@ -162,12 +214,21 @@ async function loadConfig() {
     defSaveGenericExtras.value = defSeries.SaveGenericExtras !== undefined ? defSeries.SaveGenericExtras : true
 
     defOriginalLanguage.value = defMeta.OriginalLanguage ?? ''
+    defUndefinedOvHandling.value = toEnumValue(defMeta.UndefinedOriginalVersionHandling, UNDEFINED_OV_HANDLING, 1)
+    defBackfillAudioLanguages.value = defMeta.BackfillAudioLanguages ?? true
     defCreateNfo.value = defMeta.CreateNfo ?? false
     defAppendDateToTitle.value = defMeta.AppendDateToTitle ?? false
     defKeepOriginalTitle.value = defMeta.KeepOriginalTitle ?? false
     defAppendTimeToTitle.value = defMeta.AppendTimeToTitle ?? false
 
     defAllowAudioDesc.value = defAccess.AllowAudioDescription ?? false
+    defDownloadClearSpeech.value = defAccess.DownloadClearSpeech ?? false
+    defDetectUndetectedAudioDescription.value = defAccess.DetectUndetectedAudioDescription ?? false
+    defDetectCrossResultAudioDescription.value = defAccess.DetectCrossResultAudioDescription ?? false
+    defAddAudioDescriptionToExistingEpisodes.value = defAccess.AddAudioDescriptionToExistingEpisodes ?? false
+    defDetectUndetectedClearSpeech.value = defAccess.DetectUndetectedClearSpeech ?? false
+    defDetectCrossResultClearSpeech.value = defAccess.DetectCrossResultClearSpeech ?? false
+    defAddClearSpeechToExistingEpisodes.value = defAccess.AddClearSpeechToExistingEpisodes ?? false
     defAllowSignLanguage.value = defAccess.AllowSignLanguage ?? false
     defRequiredAudioLanguage.value = defAccess.RequiredAudioLanguage ?? ''
 
@@ -226,13 +287,12 @@ async function saveConfig() {
       },
       DownloadSettings: {
         UseStreamingUrlFiles: defUseStreamingUrlFiles.value,
+        AudioLanguageMode: defAudioLanguageMode.value,
+        SelectedAudioLanguages: defSelectedAudioLanguages.value,
         DownloadFullVideoForSecondaryAudio: defDownloadFullVideoSecondaryAudio.value,
         DetectUndetectedSecondaryAudio: defDetectUndetectedSecondaryAudio.value,
         DetectCrossResultAudioVariants: defDetectCrossResultAudioVariants.value,
-        DownloadOriginalVersionAudio: defDownloadOriginalVersionAudio.value,
-        DownloadAudioDescriptionAudio: defDownloadAudioDescriptionAudio.value,
-        DownloadClearSpeechAudio: defDownloadClearSpeechAudio.value,
-        ResolveOriginalVersionLanguage: defResolveOriginalVersionLanguage.value,
+        AddAudioToExistingEpisodes: defAddAudioToExistingEpisodes.value,
         CleanAudioTrackLabels: defCleanAudioTrackLabels.value,
         AlwaysCreateSubfolder: defAlwaysCreateSubfolder.value,
         EnhancedDuplicateDetection: defEnhancedDuplicateDetection.value,
@@ -241,6 +301,7 @@ async function saveConfig() {
       },
       SeriesSettings: {
         EnforceSeriesParsing: defEnforceSeries.value,
+        ExcludeSeries: defExcludeSeries.value,
         AllowAbsoluteEpisodeNumbering: defAllowAbsoluteEpisodeNumbering.value,
         TreatNonEpisodesAsExtras: defTreatNonEpisodesAsExtras.value,
         SaveExtrasAsStrm: defSaveExtrasAsStrm.value,
@@ -250,6 +311,8 @@ async function saveConfig() {
       },
       MetadataSettings: {
         OriginalLanguage: defOriginalLanguage.value,
+        UndefinedOriginalVersionHandling: defUndefinedOvHandling.value,
+        BackfillAudioLanguages: defBackfillAudioLanguages.value,
         CreateNfo: defCreateNfo.value,
         AppendDateToTitle: defAppendDateToTitle.value,
         KeepOriginalTitle: defKeepOriginalTitle.value,
@@ -257,6 +320,13 @@ async function saveConfig() {
       },
       AccessibilitySettings: {
         AllowAudioDescription: defAllowAudioDesc.value,
+        DownloadClearSpeech: defDownloadClearSpeech.value,
+        DetectUndetectedAudioDescription: defDetectUndetectedAudioDescription.value,
+        DetectCrossResultAudioDescription: defDetectCrossResultAudioDescription.value,
+        AddAudioDescriptionToExistingEpisodes: defAddAudioDescriptionToExistingEpisodes.value,
+        DetectUndetectedClearSpeech: defDetectUndetectedClearSpeech.value,
+        DetectCrossResultClearSpeech: defDetectCrossResultClearSpeech.value,
+        AddClearSpeechToExistingEpisodes: defAddClearSpeechToExistingEpisodes.value,
         AllowSignLanguage: defAllowSignLanguage.value,
         RequiredAudioLanguage: defRequiredAudioLanguage.value
       }
@@ -338,7 +408,7 @@ onMounted(() => {
 </script>
 
 <template>
-  <div class="card settings-card">
+  <div class="mvpl-card settings-card">
     <div v-if="loading" class="state-msg"><div class="spinner"></div> Einstellungen werden geladen...</div>
 
     <form v-else @submit.prevent="saveConfig">
@@ -516,38 +586,61 @@ onMounted(() => {
             <label><input v-model="defUseStreamingUrlFiles" type="checkbox"> Streaming-URL-Dateien (.strm) verwenden</label>
             <p class="field-desc">Verwendet Streaming-URL-Dateien (.strm) anstelle des Herunterladens der tatsächlichen Videodateien. Es werden keine Videodateien gespeichert, die Videos werden von ARD/ZDF direkt gestreamt. Untertitel sind hiervon nicht betroffen.</p>
           </div>
-          <div v-if="!defUseStreamingUrlFiles" class="sub-options">
-            <div class="checkbox-field">
-              <label><input v-model="defDownloadFullVideoSecondaryAudio" type="checkbox"> Vollständiges Video für sekundäre Audiosprachen</label>
-              <p class="field-desc">Wenn aktiviert, wird das vollständige Video heruntergeladen, auch wenn es eine andere Audiosprache als Deutsch enthält. Andernfalls wird nur die Audiospur dieser Sprache extrahiert.</p>
+          <div class="sub-section-title">Sprachfassungen</div>
+          <p v-if="defUseStreamingUrlFiles" class="field-desc">Nicht verfügbar, solange Streaming-URL-Dateien (.strm) aktiv sind - dabei wird keine Datei gespeichert, neben die eine Tonspur gelegt werden könnte.</p>
+          <template v-else>
+            <div class="radio-field">
+              <label><input v-model="defAudioLanguageMode" type="radio" :value="1"> Nur bestimmte Sprachen herunterladen</label>
+              <input v-model="defSelectedAudioLanguages" :disabled="defAudioLanguageMode !== 1" type="text" class="field-input" placeholder="ISO-Codes, mit Komma getrennt - z.B. deu, eng">
+              <p class="field-desc">Gilt auch für die Hauptspur: Ist deren Sprache nicht dabei, wird stattdessen die passende Fassung als Video geladen. Findet sich gar keine, wird die Sendung übersprungen. Ohne erkennbare Sprache gilt eine Hauptspur als Deutsch.</p>
             </div>
-            <div class="checkbox-field">
-              <label><input v-model="defDetectUndetectedSecondaryAudio" type="checkbox"> Fehlende Tonspuren erkennen und herunterladen</label>
-              <p class="field-desc">Manche ARD-Titel zeigen in MediathekView nur einen Eintrag, obwohl im Player mehrere Tonspuren wählbar sind (z. B. Originalversion, Audiodeskription). Wenn aktiviert, werden solche zusätzlichen Tonspuren anhand des URL-Musters erkannt und als separate Datei neben dem Hauptvideo gespeichert — genau wie bei einer Sprachversion, die MediathekView bereits als eigenen Eintrag findet.</p>
+            <div class="radio-field">
+              <label><input v-model="defAudioLanguageMode" type="radio" :value="0"> Alle Sprachen herunterladen</label>
+              <p class="field-desc">Jede gefundene Sprachfassung wird gespeichert.</p>
             </div>
-            <div class="checkbox-field">
-              <label><input v-model="defDetectCrossResultAudioVariants" type="checkbox"> Verwandte Suchtreffer als zusätzliche Tonspuren zusammenführen</label>
-              <p class="field-desc">Manche Sender (arte, ZDF/ZDFneo/3sat) führen dieselbe Sendung als mehrere eigenständige Suchtreffer in unterschiedlichen Sprachen, statt als eine Sendung mit wählbaren Tonspuren. Wenn aktiviert, werden solche zusammengehörigen Treffer erkannt (gleiches Thema, gleicher Titel, ähnliche Dauer und Sendezeit) und als zusätzliche Tonspur-Dateien neben dem Hauptvideo gespeichert, statt als eigene, sich überschneidende Downloads. Unabhängig von "Fehlende Tonspuren erkennen" oben — beide lassen sich zusammen aktivieren.</p>
-            </div>
-            <div v-if="defDetectUndetectedSecondaryAudio || defDetectCrossResultAudioVariants" class="sub-options">
+            <div class="sub-options">
               <div class="checkbox-field">
-                <label><input v-model="defDownloadOriginalVersionAudio" type="checkbox"> Originalversion (andere Sprache)</label>
+                <label><input v-model="defDetectUndetectedSecondaryAudio" type="checkbox"> Fehlende Tonspuren finden</label>
+                <p class="field-desc">Manche ARD-Titel zeigen in MediathekView nur einen Eintrag, obwohl im Player mehrere Sprachfassungen wählbar sind. Wenn aktiviert, werden solche Fassungen anhand des URL-Musters erkannt und als eigene Tonspur-Datei neben dem Hauptvideo gespeichert.</p>
               </div>
               <div class="checkbox-field">
-                <label><input v-model="defDownloadAudioDescriptionAudio" type="checkbox"> Audiodeskription</label>
+                <label><input v-model="defDetectCrossResultAudioVariants" type="checkbox"> Verwandte Suchtreffer mit zusätzliche Tonspuren finden</label>
+                <p class="field-desc">Manche Sender (arte, ZDF/ZDFneo/3sat) führen dieselbe Sendung als mehrere eigenständige Suchtreffer in unterschiedlichen Sprachen. Wenn aktiviert, werden solche Treffer als zusätzliche Tonspur gespeichert statt als zweites Video.</p>
               </div>
               <div class="checkbox-field">
-                <label><input v-model="defDownloadClearSpeechAudio" type="checkbox"> Klare Sprache</label>
+                <label><input v-model="defAddAudioToExistingEpisodes" type="checkbox"> Sprachfassungen nachträglich zu vorhandenen Folgen hinzufügen</label>
+                <p class="field-desc">Taucht eine Sprachfassung erst auf, wenn die Folge schon auf der Platte liegt, wird nur deren Tonspur geladen und daneben gelegt. <strong>Setzt "Erweiterte Duplikaterkennung" voraus.</strong></p>
+                <p v-if="duplicateDetectionConflict" class="field-error">{{ duplicateDetectionMessage }}</p>
+              </div>
+              <div class="checkbox-field">
+                <label><input v-model="defDownloadFullVideoSecondaryAudio" type="checkbox"> Vollständiges Video für zusätzliche Sprachfassungen herunterladen</label>
+                <p class="field-desc">Wenn aktiviert, wird die zusätzliche Fassung als vollständiges Video geladen. Andernfalls wird nur ihre Tonspur extrahiert.</p>
+              </div>
+              <div class="field">
+                <label class="field-label">Wenn die Sprache der Originalversion nicht bestimmbar ist</label>
+                <p class="field-desc">Manche Sender melden nur "Originalversion", ohne die Sprache zu nennen - ARD/ONE liefert dort schlicht "ov".</p>
+                <div class="radio-field">
+                  <label><input v-model="defUndefinedOvHandling" type="radio" :value="0"> Diesen ISO-Code verwenden</label>
+                  <input v-model="defOriginalLanguage" :disabled="defUndefinedOvHandling !== 0" type="text" class="field-input" placeholder="z.B. eng">
+                </div>
+                <div class="radio-field">
+                  <label><input v-model="defUndefinedOvHandling" type="radio" :value="1"> Als "und" (unbestimmt) speichern</label>
+                  <p class="field-desc">Die Tonspur wird geladen und behalten, auch wenn oben nur bestimmte Sprachen ausgewählt sind.</p>
+                </div>
+                <div class="radio-field">
+                  <label><input v-model="defUndefinedOvHandling" type="radio" :value="2"> Nicht speichern</label>
+                  <p class="field-desc">Ohne Sprache lässt sich nicht prüfen, ob die Spur zur Auswahl oben passt - sie wird dann übersprungen.</p>
+                </div>
+              </div>
+              <div class="checkbox-field">
+                <label><input v-model="defBackfillAudioLanguages" type="checkbox"> Sprachcodes nachtragen, sobald die Sprache bekannt wird</label>
+                <p class="field-desc">Bereits als "und" gespeicherte Tonspuren werden umbenannt und in der Datei neu getaggt, sobald die Sprache feststeht - egal ob durch einen eingetragenen Code oder weil der Sender sie später doch nennt. Es wird nichts neu kodiert.</p>
               </div>
             </div>
-            <div class="checkbox-field">
-              <label><input v-model="defCleanAudioTrackLabels" type="checkbox"> Tonspur-Bezeichnungen bereinigen</label>
-              <p class="field-desc">Entfernt die vom Sender eingebettete Tonspur-Bezeichnung (z.B. "Hessischer Rundfunk mp4toolbox 1.17.1"). Jellyfin erzeugt dann selbst eine saubere, für jeden Benutzer automatisch in dessen Sprache übersetzte Bezeichnung aus Sprache, Codec und Kanälen. Betrifft die Hauptspur des Videos sowie alle eigenständigen Tonspur-Dateien.</p>
-            </div>
-          </div>
+          </template>
           <div class="checkbox-field">
-            <label><input v-model="defResolveOriginalVersionLanguage" type="checkbox"> Echte Sprache der Originalversion ermitteln</label>
-            <p class="field-desc">Fragt die eigene API des jeweiligen Senders (aktuell ARD und arte) nach der tatsächlich gesprochenen Sprache einer "Originalversion"-Tonspur ab, statt sie mit dem generischen Platzhalter "und" (unbestimmt) zu kennzeichnen. Gilt sowohl für über die URL erkannte Tonspuren als auch für Originalversion-Titel, die MediathekView bereits als eigenen Suchtreffer anzeigt.</p>
+            <label><input v-model="defCleanAudioTrackLabels" type="checkbox"> Tonspur-Bezeichnungen bereinigen</label>
+            <p class="field-desc">Entfernt die vom Sender eingebettete Tonspur-Bezeichnung (z.B. "Hessischer Rundfunk mp4toolbox 1.17.1"). Jellyfin erzeugt dann selbst eine saubere, übersetzte Bezeichnung aus Sprache, Codec und Kanälen. Betrifft auch die Hauptspur.</p>
           </div>
           <div class="checkbox-field">
             <label><input v-model="defAlwaysCreateSubfolder" type="checkbox"> Unterordner für Abo erstellen</label>
@@ -556,6 +649,7 @@ onMounted(() => {
           <div class="checkbox-field">
             <label><input v-model="defEnhancedDuplicateDetection" type="checkbox"> Erweiterte Duplikaterkennung</label>
             <p class="field-desc">Scannt das Zielverzeichnis nach vorhandenen Dateien mit passenden SxxExx-Mustern (oder absoluter Nummerierung), um doppelte Downloads zu vermeiden (auch bei abweichenden Dateinamen).</p>
+            <p v-if="duplicateDetectionConflict" class="field-error">{{ duplicateDetectionMessage }}</p>
           </div>
           <div class="checkbox-field">
             <label><input v-model="defAllowFallbackToLowerQuality" type="checkbox"> Fallback auf niedrigere Qualität erlauben</label>
@@ -570,8 +664,12 @@ onMounted(() => {
 
           <div class="sub-section-title">Serien</div>
           <div class="checkbox-field">
-            <label><input v-model="defEnforceSeries" type="checkbox"> Nur Serien herunterladen</label>
+            <label><input v-model="defEnforceSeries" type="checkbox" :disabled="defExcludeSeries"> Nur Serien herunterladen</label>
             <p class="field-desc">Nur Videos herunterladen, die als Serie erkannt werden</p>
+          </div>
+          <div class="checkbox-field">
+            <label><input v-model="defExcludeSeries" type="checkbox" :disabled="defEnforceSeries"> Keine Serien herunterladen</label>
+            <p class="field-desc">Videos, die als Serie erkannt werden, überspringen - z.B. für Abos, die gezielt nur Spielfilme/Einzelsendungen fangen sollen und keine zufällig gleich benannte Serienfolge mit herunterladen wollen.</p>
           </div>
           <div v-if="defEnforceSeries" class="sub-options">
             <div class="checkbox-field">
@@ -605,11 +703,6 @@ onMounted(() => {
           </div>
 
           <div class="sub-section-title">Metadaten</div>
-          <div class="field">
-            <label class="field-label">Originalsprache (ISO Code, z.B. 'eng')</label>
-            <input v-model="defOriginalLanguage" type="text" class="field-input" placeholder="z.B. eng oder fra">
-            <p class="field-desc">Falls gesetzt, wird dieser Sprachcode verwendet, wenn der Inhalt als Originalversion (OV/OmU) erkannt wird (statt 'und').</p>
-          </div>
           <div class="checkbox-field">
             <label><input v-model="defCreateNfo" type="checkbox"> NFO Dateien erstellen</label>
             <p class="field-desc">Erstellt eine .nfo Datei mit Metadaten (Beschreibung, Episodennummer) neben der Videodatei.</p>
@@ -631,17 +724,51 @@ onMounted(() => {
 
           <div class="sub-section-title">Barrierefreiheit</div>
           <div class="checkbox-field">
-            <label><input v-model="defAllowAudioDesc" type="checkbox"> Audiodeskription erlauben</label>
-            <p class="field-desc">Lädt auch Inhalte mit Audiodeskription herunter (sofern verfügbar).</p>
+            <label><input v-model="defAllowAudioDesc" type="checkbox"> Audiodeskription herunterladen</label>
+            <p class="field-desc">Fassungen mit gesprochener Bildbeschreibung. Ist die Option aus, werden solche Fassungen übersprungen.</p>
+          </div>
+          <div v-if="defAllowAudioDesc" class="sub-options">
+            <div class="checkbox-field">
+              <label><input v-model="defDetectUndetectedAudioDescription" type="checkbox"> Fehlende Tonspuren finden</label>
+              <p class="field-desc">Erkennt Audiodeskription am URL-Muster, auch wenn MediathekView dafür keinen eigenen Eintrag führt.</p>
+            </div>
+            <div class="checkbox-field">
+              <label><input v-model="defDetectCrossResultAudioDescription" type="checkbox"> Verwandte Suchtreffer mit zusätzliche Tonspuren finden</label>
+              <p class="field-desc">Führt eigenständige Suchtreffer derselben Folge mit Audiodeskription als zusätzliche Tonspur zusammen.</p>
+            </div>
+            <div class="checkbox-field">
+              <label><input v-model="defAddAudioDescriptionToExistingEpisodes" type="checkbox"> Tonspuren nachträglich zu vorhandenen Folgen hinzufügen</label>
+              <p class="field-desc">Taucht die Fassung erst auf, wenn die Folge schon auf der Platte liegt, wird nur ihre Tonspur geladen und daneben gelegt. <strong>Setzt "Erweiterte Duplikaterkennung" voraus.</strong></p>
+              <p v-if="duplicateDetectionConflict" class="field-error">{{ duplicateDetectionMessage }}</p>
+            </div>
+          </div>
+          <div class="checkbox-field">
+            <label><input v-model="defDownloadClearSpeech" type="checkbox"> Klare Sprache herunterladen</label>
+            <p class="field-desc">Fassungen mit sprachoptimiertem Ton ("klare Sprache"). Ist die Option aus, werden solche Fassungen übersprungen.</p>
+          </div>
+          <div v-if="defDownloadClearSpeech" class="sub-options">
+            <div class="checkbox-field">
+              <label><input v-model="defDetectUndetectedClearSpeech" type="checkbox"> Fehlende Tonspuren finden</label>
+              <p class="field-desc">Erkennt klare Sprache am URL-Muster, auch wenn MediathekView dafür keinen eigenen Eintrag führt.</p>
+            </div>
+            <div class="checkbox-field">
+              <label><input v-model="defDetectCrossResultClearSpeech" type="checkbox"> Verwandte Suchtreffer mit zusätzliche Tonspuren finden</label>
+              <p class="field-desc">Führt eigenständige Suchtreffer derselben Folge mit klarer Sprache als zusätzliche Tonspur zusammen.</p>
+            </div>
+            <div class="checkbox-field">
+              <label><input v-model="defAddClearSpeechToExistingEpisodes" type="checkbox"> Tonspuren nachträglich zu vorhandenen Folgen hinzufügen</label>
+              <p class="field-desc">Taucht die Fassung erst auf, wenn die Folge schon auf der Platte liegt, wird nur ihre Tonspur geladen und daneben gelegt. <strong>Setzt "Erweiterte Duplikaterkennung" voraus.</strong></p>
+              <p v-if="duplicateDetectionConflict" class="field-error">{{ duplicateDetectionMessage }}</p>
+            </div>
           </div>
           <div class="checkbox-field">
             <label><input v-model="defAllowSignLanguage" type="checkbox"> Gebärdensprache erlauben</label>
-            <p class="field-desc">Lädt auch Inhalte mit Gebärdensprache herunter. (sofern verfügbar).</p>
+            <p class="field-desc">Lädt auch Inhalte mit Gebärdensprache herunter (sofern verfügbar).</p>
           </div>
           <div class="field">
-            <label>Nur mit Tonspur (ISO Code, z.B. 'eng')</label>
-            <input v-model="defRequiredAudioLanguage" type="text" class="field-input" placeholder="leer = kein Filter">
-            <p class="field-desc">Wenn gesetzt, werden nur Titel heruntergeladen, die zusätzlich zur Hauptspur eine Tonspur in dieser Sprache haben — egal ob MediathekView sie als eigenen Suchtreffer findet oder sie erst über "Fehlende Tonspuren erkennen" bzw. "Verwandte Suchtreffer zusammenführen" erkannt wird. Titel ohne passende Tonspur werden komplett übersprungen (auch die Hauptspur nicht heruntergeladen). Setzt voraus, dass die entsprechende Erkennung weiter oben aktiviert ist. Gilt als Standardwert für neue Abos.</p>
+            <label class="field-label">Nur wenn diese Tonspur verfügbar ist (ISO Code, z.B. 'eng', bei mehreren mit Komma getrennt)</label>
+            <input v-model="defRequiredAudioLanguage" type="text" class="field-input" placeholder="leer = kein Filter, z.B. eng oder eng, fra">
+            <p class="field-desc">Wenn gesetzt, werden nur Titel heruntergeladen, die eine Tonspur in einer dieser Sprachen haben. Titel ohne passende Tonspur werden komplett übersprungen. Gilt als Standardwert für neue Abos.</p>
           </div>
         </div>
       </details>
@@ -681,20 +808,80 @@ onMounted(() => {
           <span>{{ lastRun ?? 'Noch nie' }}</span>
         </div>
         <div class="action-row">
+          <span v-if="duplicateDetectionConflict" class="field-error">Bitte den Konflikt bei der Duplikaterkennung beheben.</span>
           <button type="button" class="btn btn-secondary btn-sm" @click="copyConfig" title="Konfiguration kopieren">📋 Kopieren</button>
-          <button type="submit" class="btn btn-save" :disabled="saving">
+          <button type="submit" class="btn btn-save" :disabled="saving || duplicateDetectionConflict">
             {{ saving ? 'Speichert...' : 'Speichern' }}
           </button>
         </div>
       </div>
 
     </form>
+
+    <div v-if="showDuplicateWarning" class="warning-overlay" @click.self="showDuplicateWarning = false">
+      <div class="warning-dialog" role="alertdialog" aria-modal="true" aria-labelledby="mvpl-def-dup-warning-title">
+        <h3 id="mvpl-def-dup-warning-title">⚠️ Erweiterte Duplikaterkennung fehlt</h3>
+        <p>{{ duplicateDetectionMessage }}</p>
+        <p class="warning-hint">Bis dahin lassen sich die Einstellungen nicht speichern.</p>
+        <div class="warning-actions">
+          <button type="button" class="btn btn-secondary" @click="showDuplicateWarning = false">Später</button>
+          <button type="button" class="btn btn-save" @click="enableDuplicateDetection">Duplikaterkennung einschalten</button>
+        </div>
+      </div>
+    </div>
   </div>
 </template>
 
 <style scoped>
 .settings-card {
   padding: 0;
+}
+
+.warning-overlay {
+  position: fixed;
+  inset: 0;
+  background: rgba(0, 0, 0, 0.6);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 20px;
+  box-sizing: border-box;
+  z-index: 9999;
+}
+
+.warning-dialog {
+  background: var(--mvpl-surface, #27272a);
+  color: var(--mvpl-text-primary, #e4e4e7);
+  border: 1px solid var(--mvpl-danger, #f87171);
+  border-radius: 8px;
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.5);
+  padding: 20px;
+  max-width: 480px;
+  width: 100%;
+  max-height: 100%;
+  overflow-y: auto;
+}
+
+.warning-dialog h3 {
+  margin: 0 0 12px;
+  font-size: 1.05em;
+}
+
+.warning-dialog p {
+  margin: 0 0 10px;
+  font-size: 0.9em;
+  line-height: 1.5;
+}
+
+.warning-hint {
+  color: var(--mvpl-text-secondary, #a1a1aa);
+}
+
+.warning-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 10px;
+  margin-top: 16px;
 }
 
 .settings-section {
@@ -765,6 +952,22 @@ details[open] > .section-title::before {
   padding-left: 15px;
   margin-top: 5px;
   margin-bottom: 5px;
+}
+
+.field-error {
+  color: var(--mvpl-danger, #f87171);
+  font-size: 0.85em;
+  margin-top: 6px;
+}
+
+.radio-field {
+  margin-bottom: 10px;
+}
+
+.radio-field label {
+  display: flex;
+  align-items: center;
+  gap: 8px;
 }
 
 .sub-section-title {

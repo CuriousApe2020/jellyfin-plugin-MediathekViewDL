@@ -1,5 +1,5 @@
 <script setup>
-import {ref, watch} from 'vue'
+import {computed, ref, watch} from 'vue'
 import { MS_PER_DAY_MINUS_ONE } from '../utils/Constants'
 import ApiService from '../utils/ApiService'
 
@@ -15,6 +15,54 @@ const emit = defineEmits(['save', 'cancel'])
 const editedSub = ref(null)
 const activeTab = ref('basic')
 
+// The plugin config can deliver enums as numbers or as names, depending on how the host
+// serializes them - normalize to the numeric form the radio buttons bind to.
+const AUDIO_LANGUAGE_MODE = { All: 0, Selected: 1 }
+const UNDEFINED_OV_HANDLING = { UseFallbackLanguage: 0, StoreAsUndetermined: 1, SkipTrack: 2 }
+
+function toEnumValue(value, names, fallback) {
+    if (typeof value === 'number') {
+        return value
+    }
+    if (typeof value === 'string' && value in names) {
+        return names[value]
+    }
+    return fallback
+}
+
+// Attaching a track to an episode that is already on disk needs the library scan; without it the
+// plugin cannot know the episode is there and would fetch a second video instead.
+const duplicateDetectionMessage = 'Ohne "Erweiterte Duplikaterkennung" sieht das Plugin nicht, welche Folgen bereits auf der Platte liegen. '
+    + 'Tonspuren, die erst in einem späteren Lauf auftauchen, landen dann als zweites vollständiges Video statt als Tonspur '
+    + 'neben der vorhandenen Folge. Bitte die Duplikaterkennung einschalten oder das nachträgliche Hinzufügen abwählen.'
+const duplicateDetectionConflict = computed(() => {
+    const download = editedSub.value?.Download ?? {}
+    const accessibility = editedSub.value?.Accessibility ?? {}
+    const wantsAttaching = download.AddAudioToExistingEpisodes
+        || accessibility.AddAudioDescriptionToExistingEpisodes
+        || accessibility.AddClearSpeechToExistingEpisodes
+    return Boolean(wantsAttaching) && !download.EnhancedDuplicateDetection
+})
+
+// The red note sits next to the option that caused it, which is easy to miss when the conflict is
+// created from the other tab - so the moment the two settings start contradicting each other, say so
+// in front of everything else.
+const showDuplicateWarning = ref(false)
+watch(duplicateDetectionConflict, (isConflicting, wasConflicting) => {
+    if (isConflicting && !wasConflicting) {
+        showDuplicateWarning.value = true
+    } else if (!isConflicting) {
+        showDuplicateWarning.value = false
+    }
+})
+
+function enableDuplicateDetection() {
+    if (editedSub.value?.Download) {
+        editedSub.value.Download.EnhancedDuplicateDetection = true
+    }
+
+    showDuplicateWarning.value = false
+}
 const availableChannels = ref([])
 const availableTopics = ref([])
 
@@ -46,6 +94,10 @@ watch(() => props.subscription, (newVal) => {
         copy.Series = copy.Series || {}
         copy.Metadata = copy.Metadata || {}
         copy.Accessibility = copy.Accessibility || {}
+        copy.Download.AudioLanguageMode = toEnumValue(copy.Download.AudioLanguageMode, AUDIO_LANGUAGE_MODE, 0)
+        copy.Metadata.UndefinedOriginalVersionHandling = toEnumValue(copy.Metadata.UndefinedOriginalVersionHandling, UNDEFINED_OV_HANDLING, 1)
+        copy.Metadata.BackfillAudioLanguages = copy.Metadata.BackfillAudioLanguages ?? true
+        copy.Accessibility.DownloadClearSpeech = copy.Accessibility.DownloadClearSpeech ?? false
         editedSub.value = copy
         // Reset active tab when a new subscription is opened
         activeTab.value = 'basic'
@@ -121,8 +173,9 @@ function updateDate(target, field, value) {
 </script>
 
 <template>
-    <div v-if="editedSub" class="editor-overlay">
-        <div class="editor-modal card">
+    <!-- Teleported to body by PluginConfig, so it carries mvpl-scope itself. -->
+    <div v-if="editedSub" class="editor-overlay mvpl-scope">
+        <div class="editor-modal mvpl-card">
             <header class="editor-header">
                 <h2>{{ editedSub.Id ? 'Abonnement bearbeiten' : 'Neues Abonnement' }}</h2>
                 <div class="header-actions">
@@ -150,6 +203,13 @@ function updateDate(target, field, value) {
                         <label>
                             <input v-model="editedSub.IsEnabled" type="checkbox"> Aktiviert
                         </label>
+                    </div>
+
+                    <div class="checkbox-field">
+                        <label>
+                            <input v-model="editedSub.IsVirtual" type="checkbox"> Virtuell (nur Kanal, kein Download)
+                        </label>
+                        <p class="field-desc">Sendungen werden nicht heruntergeladen und es werden keine STRMs erstellt. Stattdessen erscheinen sie im Jellyfin-Kanal und werden direkt aus der Mediathek gestreamt.</p>
                     </div>
 
                     <div class="checkbox-field" hidden>
@@ -214,6 +274,15 @@ function updateDate(target, field, value) {
                             <input v-model="editedSub.Search.MaxDurationMinutes" type="number" class="field-input">
                         </div>
                     </div>
+
+                    <hr>
+                    <div class="field">
+                        <label>Nur wenn diese Tonspur verfügbar ist (ISO Code, z.B. 'eng', bei mehreren mit Komma getrennt)</label>
+                        <input v-model="editedSub.Accessibility.RequiredAudioLanguage" type="text" class="field-input" placeholder="leer = kein Filter, z.B. eng oder eng, fra">
+                        <p class="field-desc">Wenn gesetzt, werden nur Titel heruntergeladen, die eine Tonspur in einer dieser Sprachen haben — egal ob MediathekView sie als eigenen Suchtreffer findet oder ob sie erst über die Sprachfassungs-Erkennung im Reiter "Download" gefunden wird. Titel ohne passende Tonspur werden komplett übersprungen, also auch ohne Hauptspur.</p>
+                    </div>
+
+                    <hr>
                     <div class="grid-2">
                         <div class="field">
                             <label>Min. Sendedatum</label>
@@ -242,48 +311,93 @@ function updateDate(target, field, value) {
                         </label>
                         <p class="field-desc">Verwendet Streaming-URL-Dateien (.strm) anstelle des Herunterladens der tatsächlichen Videodateien. Es werden keine Videodateien gespeichert, die Videos werden von ARD/ZDF direkt gestreamt. Untertitel sind hiervon nicht betroffen.</p>
                     </div>
-                    <div v-if="!editedSub.Download.UseStreamingUrlFiles" class="sub-options">
-                        <div class="checkbox-field">
+                    <h4 class="section-title">Sprachfassungen</h4>
+                    <p v-if="editedSub.Download.UseStreamingUrlFiles" class="field-desc">Nicht verfügbar, solange Streaming-URL-Dateien (.strm) aktiv sind - dabei wird keine Datei gespeichert, neben die eine Tonspur gelegt werden könnte.</p>
+                    <template v-else>
+                        <div class="radio-field">
                             <label>
-                                <input v-model="editedSub.Download.DownloadFullVideoForSecondaryAudio" type="checkbox"> Vollständiges Video für sekundäre Audiosprachen herunterladen
+                                <input v-model="editedSub.Download.AudioLanguageMode" type="radio" :value="1"> Nur bestimmte Sprachen herunterladen
                             </label>
-                            <p class="field-desc">Wenn aktiviert, wird das vollständige Video heruntergeladen, auch wenn es eine andere Audiosprache als Deutsch enthält. Andernfalls wird nur die Audiospur dieser Sprache extrahiert.</p>
+                            <input
+                                v-model="editedSub.Download.SelectedAudioLanguages"
+                                :disabled="editedSub.Download.AudioLanguageMode !== 1"
+                                type="text"
+                                class="field-input"
+                                placeholder="ISO-Codes, mit Komma getrennt - z.B. deu, eng">
+                            <p class="field-desc">Gilt auch für die Hauptspur: Ist deren Sprache nicht dabei, wird stattdessen die passende Fassung als Video geladen. Findet sich gar keine, wird die Sendung übersprungen. Ohne erkennbare Sprache gilt eine Hauptspur als Deutsch.</p>
                         </div>
-                        <div class="checkbox-field">
+                        <div class="radio-field">
                             <label>
-                                <input v-model="editedSub.Download.DetectUndetectedSecondaryAudio" type="checkbox"> Fehlende Tonspuren erkennen und herunterladen
+                                <input v-model="editedSub.Download.AudioLanguageMode" type="radio" :value="0"> Alle Sprachen herunterladen
                             </label>
-                            <p class="field-desc">Manche ARD-Titel zeigen in MediathekView nur einen Eintrag, obwohl im Player mehrere Tonspuren wählbar sind (z. B. Originalversion, Audiodeskription). Wenn aktiviert, werden solche zusätzlichen Tonspuren anhand des URL-Musters erkannt und als separate Datei neben dem Hauptvideo gespeichert — genau wie bei einer Sprachversion, die MediathekView bereits als eigenen Eintrag findet.</p>
+                            <p class="field-desc">Jede gefundene Sprachfassung wird gespeichert - die Hauptspur und alles, was die Erkennung unten zusätzlich findet.</p>
                         </div>
-                        <div class="checkbox-field">
-                            <label>
-                                <input v-model="editedSub.Download.DetectCrossResultAudioVariants" type="checkbox"> Verwandte Suchtreffer als zusätzliche Tonspuren zusammenführen
-                            </label>
-                            <p class="field-desc">Manche Sender (arte, ZDF/ZDFneo/3sat) führen dieselbe Sendung als mehrere eigenständige Suchtreffer in unterschiedlichen Sprachen, statt als eine Sendung mit wählbaren Tonspuren. Wenn aktiviert, werden solche zusammengehörigen Treffer erkannt (gleiches Thema, gleicher Titel, ähnliche Dauer und Sendezeit) und als zusätzliche Tonspur-Dateien neben dem Hauptvideo gespeichert, statt als eigene, sich überschneidende Downloads. Unabhängig von "Fehlende Tonspuren erkennen" oben — beide lassen sich zusammen aktivieren.</p>
-                        </div>
-                        <div v-if="editedSub.Download.DetectUndetectedSecondaryAudio || editedSub.Download.DetectCrossResultAudioVariants" class="sub-options">
+                        <div class="sub-options">
                             <div class="checkbox-field">
-                                <label><input v-model="editedSub.Download.DownloadOriginalVersionAudio" type="checkbox"> Originalversion (andere Sprache)</label>
+                                <label>
+                                    <input v-model="editedSub.Download.DetectUndetectedSecondaryAudio" type="checkbox"> Fehlende Tonspuren finden
+                                </label>
+                                <p class="field-desc">Manche ARD-Titel zeigen in MediathekView nur einen Eintrag, obwohl im Player mehrere Sprachfassungen wählbar sind. Wenn aktiviert, werden solche Fassungen anhand des URL-Musters erkannt und als eigene Tonspur-Datei neben dem Hauptvideo gespeichert.</p>
                             </div>
                             <div class="checkbox-field">
-                                <label><input v-model="editedSub.Download.DownloadAudioDescriptionAudio" type="checkbox"> Audiodeskription</label>
+                                <label>
+                                    <input v-model="editedSub.Download.DetectCrossResultAudioVariants" type="checkbox"> Verwandte Suchtreffer mit zusätzliche Tonspuren finden
+                                </label>
+                                <p class="field-desc">Manche Sender (arte, ZDF/ZDFneo/3sat) führen dieselbe Sendung als mehrere eigenständige Suchtreffer in unterschiedlichen Sprachen. Wenn aktiviert, werden solche Treffer erkannt und als zusätzliche Tonspur gespeichert, statt als zweites, fast identisches Video.</p>
                             </div>
                             <div class="checkbox-field">
-                                <label><input v-model="editedSub.Download.DownloadClearSpeechAudio" type="checkbox"> Klare Sprache</label>
+                                <label>
+                                    <input v-model="editedSub.Download.AddAudioToExistingEpisodes" type="checkbox"> Sprachfassungen nachträglich zu vorhandenen Folgen hinzufügen
+                                </label>
+                                <p class="field-desc">Taucht eine Sprachfassung erst auf, wenn die Folge schon auf der Platte liegt, wird nur deren Tonspur geladen und daneben gelegt. Ohne diese Option entsteht ein zweites Video. <strong>Setzt "Erweiterte Duplikaterkennung" voraus</strong> - nur sie liest die Bibliothek überhaupt ein.</p>
+                                <p v-if="duplicateDetectionConflict" class="field-error">{{ duplicateDetectionMessage }}</p>
+                            </div>
+                            <div class="checkbox-field">
+                                <label>
+                                    <input v-model="editedSub.Download.DownloadFullVideoForSecondaryAudio" type="checkbox"> Vollständiges Video für zusätzliche Sprachfassungen herunterladen
+                                </label>
+                                <p class="field-desc">Wenn aktiviert, wird die zusätzliche Fassung als vollständiges Video geladen. Andernfalls wird nur ihre Tonspur extrahiert und neben das vorhandene Video gelegt.</p>
+                            </div>
+                            <div class="field">
+                                <label>Wenn die Sprache der Originalversion nicht bestimmbar ist</label>
+                                <p class="field-desc">Manche Sender melden nur "Originalversion", ohne die Sprache zu nennen - ARD/ONE liefert dort schlicht "ov".</p>
+                                <div class="radio-field">
+                                    <label>
+                                        <input v-model="editedSub.Metadata.UndefinedOriginalVersionHandling" type="radio" :value="0"> Diesen ISO-Code verwenden
+                                    </label>
+                                    <input
+                                        v-model="editedSub.Metadata.OriginalLanguage"
+                                        :disabled="editedSub.Metadata.UndefinedOriginalVersionHandling !== 0"
+                                        type="text"
+                                        class="field-input"
+                                        placeholder="z.B. eng">
+                                </div>
+                                <div class="radio-field">
+                                    <label>
+                                        <input v-model="editedSub.Metadata.UndefinedOriginalVersionHandling" type="radio" :value="1"> Als "und" (unbestimmt) speichern
+                                    </label>
+                                    <p class="field-desc">Die Tonspur wird geladen und behalten, auch wenn oben nur bestimmte Sprachen ausgewählt sind.</p>
+                                </div>
+                                <div class="radio-field">
+                                    <label>
+                                        <input v-model="editedSub.Metadata.UndefinedOriginalVersionHandling" type="radio" :value="2"> Nicht speichern
+                                    </label>
+                                    <p class="field-desc">Ohne Sprache lässt sich nicht prüfen, ob die Spur zur Auswahl oben passt - sie wird dann übersprungen.</p>
+                                </div>
+                            </div>
+                            <div class="checkbox-field">
+                                <label>
+                                    <input v-model="editedSub.Metadata.BackfillAudioLanguages" type="checkbox"> Sprachcodes nachtragen, sobald die Sprache bekannt wird
+                                </label>
+                                <p class="field-desc">Bereits als "und" gespeicherte Tonspuren werden umbenannt und in der Datei neu getaggt, sobald die Sprache feststeht - egal ob durch einen eingetragenen Code oder weil der Sender sie später doch nennt. Es wird nichts neu kodiert.</p>
                             </div>
                         </div>
-                        <div class="checkbox-field">
-                            <label>
-                                <input v-model="editedSub.Download.CleanAudioTrackLabels" type="checkbox"> Tonspur-Bezeichnungen bereinigen
-                            </label>
-                            <p class="field-desc">Entfernt die vom Sender eingebettete Tonspur-Bezeichnung (z.B. "Hessischer Rundfunk mp4toolbox 1.17.1"). Jellyfin erzeugt dann selbst eine saubere, für jeden Benutzer automatisch in dessen Sprache übersetzte Bezeichnung aus Sprache, Codec und Kanälen. Betrifft die Hauptspur des Videos sowie alle eigenständigen Tonspur-Dateien.</p>
-                        </div>
-                    </div>
+                    </template>
                     <div class="checkbox-field">
                         <label>
-                            <input v-model="editedSub.Download.ResolveOriginalVersionLanguage" type="checkbox"> Echte Sprache der Originalversion ermitteln
+                            <input v-model="editedSub.Download.CleanAudioTrackLabels" type="checkbox"> Tonspur-Bezeichnungen bereinigen
                         </label>
-                        <p class="field-desc">Fragt die eigene API des jeweiligen Senders (aktuell ARD und arte) nach der tatsächlich gesprochenen Sprache einer "Originalversion"-Tonspur ab, statt sie mit dem generischen Platzhalter "und" (unbestimmt) zu kennzeichnen. Gilt sowohl für über die URL erkannte Tonspuren als auch für Originalversion-Titel, die MediathekView bereits als eigenen Suchtreffer anzeigt.</p>
+                        <p class="field-desc">Entfernt die vom Sender eingebettete Tonspur-Bezeichnung (z.B. "Hessischer Rundfunk mp4toolbox 1.17.1"). Jellyfin erzeugt dann selbst eine saubere, in der Sprache des Benutzers übersetzte Bezeichnung aus Sprache, Codec und Kanälen. Betrifft auch die Hauptspur.</p>
                     </div>
                     <div class="checkbox-field">
                         <label>
@@ -296,6 +410,7 @@ function updateDate(target, field, value) {
                             <input v-model="editedSub.Download.EnhancedDuplicateDetection" type="checkbox"> Erweiterte Duplikaterkennung
                         </label>
                         <p class="field-desc">Scannt das Zielverzeichnis nach vorhandenen Dateien mit passenden SxxExx-Mustern (oder absoluter Nummerierung), um doppelte Downloads zu vermeiden (auch bei abweichenden Dateinamen).</p>
+                        <p v-if="duplicateDetectionConflict" class="field-error">{{ duplicateDetectionMessage }}</p>
                     </div>
                     <div class="checkbox-field">
                         <label>
@@ -317,9 +432,15 @@ function updateDate(target, field, value) {
                 <div v-if="activeTab === 'series'" class="tab-pane">
                     <div class="checkbox-field">
                         <label>
-                            <input v-model="editedSub.Series.EnforceSeriesParsing" type="checkbox"> Nur Serien herunterladen
+                            <input v-model="editedSub.Series.EnforceSeriesParsing" type="checkbox" :disabled="editedSub.Series.ExcludeSeries"> Nur Serien herunterladen
                         </label>
                         <p class="field-desc">Nur Videos herunterladen, die als Serie erkannt werden</p>
+                    </div>
+                    <div class="checkbox-field">
+                        <label>
+                            <input v-model="editedSub.Series.ExcludeSeries" type="checkbox" :disabled="editedSub.Series.EnforceSeriesParsing"> Keine Serien herunterladen
+                        </label>
+                        <p class="field-desc">Videos, die als Serie erkannt werden, überspringen - z.B. für Abos, die gezielt nur Spielfilme/Einzelsendungen fangen sollen und keine zufällig gleich benannte Serienfolge mit herunterladen wollen.</p>
                     </div>
                     <div v-if="editedSub.Series.EnforceSeriesParsing" class="sub-options">
                         <div class="checkbox-field">
@@ -359,11 +480,6 @@ function updateDate(target, field, value) {
 
                 <!-- Metadaten Tab -->
                 <div v-if="activeTab === 'metadata'" class="tab-pane">
-                    <div class="field">
-                        <label>Originalsprache (ISO Code, z.B. 'eng')</label>
-                        <input v-model="editedSub.Metadata.OriginalLanguage" type="text" class="field-input" placeholder="z.B. eng oder fra">
-                        <p class="field-desc">Falls gesetzt, wird dieser Sprachcode verwendet, wenn der Inhalt als Originalversion (OV/OmU) erkannt wird (statt 'und').</p>
-                    </div>
                     <div class="checkbox-field">
                         <label>
                             <input v-model="editedSub.Metadata.CreateNfo" type="checkbox"> NFO Dateien erstellen
@@ -396,35 +512,101 @@ function updateDate(target, field, value) {
                 <div v-if="activeTab === 'accessibility'" class="tab-pane">
                     <div class="checkbox-field">
                         <label>
-                            <input v-model="editedSub.Accessibility.AllowAudioDescription" type="checkbox"> Versionen mit Audiodeskription herunterladen
+                            <input v-model="editedSub.Accessibility.AllowAudioDescription" type="checkbox"> Audiodeskription herunterladen
                         </label>
-                        <p class="field-desc">Lädt auch Inhalte mit Audiodeskription herunter (sofern verfügbar).</p>
+                        <p class="field-desc">Fassungen mit gesprochener Bildbeschreibung. Ist die Option aus, werden solche Fassungen übersprungen.</p>
+                    </div>
+                    <div v-if="editedSub.Accessibility.AllowAudioDescription" class="sub-options">
+                        <div class="checkbox-field">
+                            <label>
+                                <input v-model="editedSub.Accessibility.DetectUndetectedAudioDescription" type="checkbox"> Fehlende Tonspuren finden
+                            </label>
+                            <p class="field-desc">Erkennt Audiodeskription am URL-Muster, auch wenn MediathekView dafür keinen eigenen Eintrag führt, und legt sie als Tonspur neben das Hauptvideo.</p>
+                        </div>
+                        <div class="checkbox-field">
+                            <label>
+                                <input v-model="editedSub.Accessibility.DetectCrossResultAudioDescription" type="checkbox"> Verwandte Suchtreffer mit zusätzliche Tonspuren finden
+                            </label>
+                            <p class="field-desc">Führt eigenständige Suchtreffer derselben Folge mit Audiodeskription als zusätzliche Tonspur zusammen, statt sie als zweites Video zu laden.</p>
+                        </div>
+                        <div class="checkbox-field">
+                            <label>
+                                <input v-model="editedSub.Accessibility.AddAudioDescriptionToExistingEpisodes" type="checkbox"> Tonspuren nachträglich zu vorhandenen Folgen hinzufügen
+                            </label>
+                            <p class="field-desc">Taucht die Fassung erst auf, wenn die Folge schon auf der Platte liegt, wird nur ihre Tonspur geladen und daneben gelegt. <strong>Setzt "Erweiterte Duplikaterkennung" im Reiter "Download" voraus.</strong></p>
+                            <p v-if="duplicateDetectionConflict" class="field-error">{{ duplicateDetectionMessage }}</p>
+                        </div>
+                    </div>
+                    <div class="checkbox-field">
+                        <label>
+                            <input v-model="editedSub.Accessibility.DownloadClearSpeech" type="checkbox"> Klare Sprache herunterladen
+                        </label>
+                        <p class="field-desc">Fassungen mit sprachoptimiertem Ton ("klare Sprache"). Ist die Option aus, werden solche Fassungen übersprungen.</p>
+                    </div>
+                    <div v-if="editedSub.Accessibility.DownloadClearSpeech" class="sub-options">
+                        <div class="checkbox-field">
+                            <label>
+                                <input v-model="editedSub.Accessibility.DetectUndetectedClearSpeech" type="checkbox"> Fehlende Tonspuren finden
+                            </label>
+                            <p class="field-desc">Erkennt klare Sprache am URL-Muster, auch wenn MediathekView dafür keinen eigenen Eintrag führt, und legt sie als Tonspur neben das Hauptvideo.</p>
+                        </div>
+                        <div class="checkbox-field">
+                            <label>
+                                <input v-model="editedSub.Accessibility.DetectCrossResultClearSpeech" type="checkbox"> Verwandte Suchtreffer mit zusätzliche Tonspuren finden
+                            </label>
+                            <p class="field-desc">Führt eigenständige Suchtreffer derselben Folge mit klarer Sprache als zusätzliche Tonspur zusammen, statt sie als zweites Video zu laden.</p>
+                        </div>
+                        <div class="checkbox-field">
+                            <label>
+                                <input v-model="editedSub.Accessibility.AddClearSpeechToExistingEpisodes" type="checkbox"> Tonspuren nachträglich zu vorhandenen Folgen hinzufügen
+                            </label>
+                            <p class="field-desc">Taucht die Fassung erst auf, wenn die Folge schon auf der Platte liegt, wird nur ihre Tonspur geladen und daneben gelegt. <strong>Setzt "Erweiterte Duplikaterkennung" im Reiter "Download" voraus.</strong></p>
+                            <p v-if="duplicateDetectionConflict" class="field-error">{{ duplicateDetectionMessage }}</p>
+                        </div>
                     </div>
                     <div class="checkbox-field">
                         <label>
                             <input v-model="editedSub.Accessibility.AllowSignLanguage" type="checkbox"> Versionen mit Gebärdensprache herunterladen
                         </label>
-                        <p class="field-desc">Lädt auch Inhalte mit Gebärdensprache herunter. (sofern verfügbar).</p>
+                        <p class="field-desc">Lädt auch Inhalte mit Gebärdensprache herunter (sofern verfügbar).</p>
                     </div>
-                    <div class="field">
-                        <label>Nur mit Tonspur (ISO Code, z.B. 'eng')</label>
-                        <input v-model="editedSub.Accessibility.RequiredAudioLanguage" type="text" class="field-input" placeholder="leer = kein Filter">
-                        <p class="field-desc">Wenn gesetzt, werden nur Titel heruntergeladen, die zusätzlich zur Hauptspur eine Tonspur in dieser Sprache haben — egal ob MediathekView sie als eigenen Suchtreffer findet oder sie erst über "Fehlende Tonspuren erkennen" bzw. "Verwandte Suchtreffer zusammenführen" erkannt wird. Titel ohne passende Tonspur werden komplett übersprungen (auch die Hauptspur nicht heruntergeladen). Setzt voraus, dass die entsprechende Erkennung weiter oben unter "Download" aktiviert ist.</p>
-                    </div>
+                    <p class="field-desc">Der Filter "Nur wenn diese Tonspur verfügbar ist" steht im Reiter "Suche" unter den Suchanfragen.</p>
                 </div>
             </div>
 
             <footer class="editor-footer">
                 <button @click="cancel" class="btn btn-secondary">Abbrechen</button>
                 <button @click="$emit('test', editedSub)" class="btn btn-secondary">Abo prüfen (Dry Run)</button>
-                <button @click="save" class="btn btn-primary">Abo Speichern</button>
+                <span v-if="duplicateDetectionConflict" class="field-error footer-error">Bitte den Konflikt bei der Duplikaterkennung beheben.</span>
+                <button @click="save" class="btn btn-primary" :disabled="duplicateDetectionConflict">Abo Speichern</button>
             </footer>
+
+            <div v-if="showDuplicateWarning" class="warning-overlay" @click.self="showDuplicateWarning = false">
+                <div class="warning-dialog" role="alertdialog" aria-modal="true" aria-labelledby="mvpl-dup-warning-title">
+                    <h3 id="mvpl-dup-warning-title">⚠️ Erweiterte Duplikaterkennung fehlt</h3>
+                    <p>{{ duplicateDetectionMessage }}</p>
+                    <p class="warning-hint">Bis dahin lässt sich das Abo nicht speichern.</p>
+                    <div class="warning-actions">
+                        <button @click="showDuplicateWarning = false" class="btn btn-secondary">Später</button>
+                        <button @click="enableDuplicateDetection" class="btn btn-primary">Duplikaterkennung einschalten</button>
+                    </div>
+                </div>
+            </div>
         </div>
     </div>
 </template>
 
 <style scoped>
 .editor-overlay {
+    /* Text tone alongside the background, because both now come from the same measured theme.
+       A teleported dialog sits outside .plugin-config, so without this it took its color from
+       Jellyfin's body while its background came from our variables - two independent sources that
+       can disagree, which is how "light text on a light panel" happens. */
+    color: var(--mvpl-text-primary, #e4e4e7);
+    /* border-box because this is sized 100% *and* padded: with the default content-box the
+       overlay ends up 2x the padding wider and taller than the viewport, which on a phone
+       pushes the dialog off the right edge and gives the whole page a horizontal scrollbar. */
+    box-sizing: border-box;
     position: fixed;
     top: 0;
     left: 0;
@@ -439,10 +621,22 @@ function updateDate(target, field, value) {
 }
 
 .editor-modal {
+    /* Declared directly rather than relying solely on the shared .card class (combined via
+       class="editor-modal mvpl-card") - every other modal in this plugin (see
+       AdvancedDownloadDialog.vue's .modal-dialog) sets its own background explicitly, and this
+       one didn't, letting the page underneath show through the dialog itself instead of just the
+       dimmed overlay around it. Same color as the rest of this page's cards (.mvpl-card in style.css). */
+    background: var(--mvpl-bg, #18181b);
+    /* Positioned so the warning overlay below can cover exactly this dialog and nothing else. */
+    position: relative;
     width: 100%;
     max-width: 800px;
     height: 80vh;
-    min-height: 500px;
+    /* Capped against the viewport, not just a fixed floor: a 500px minimum is taller than the
+       usable height of a phone in landscape once the overlay's padding is taken off, and the
+       dialog then grew past the screen with its footer buttons out of reach. */
+    min-height: min(500px, 100%);
+    max-height: 100%;
     display: flex;
     flex-direction: column;
     overflow: hidden;
@@ -467,6 +661,54 @@ function updateDate(target, field, value) {
     padding: 20px;
     overflow-y: auto;
     flex: 1;
+}
+
+.warning-overlay {
+    /* Inside .editor-modal rather than the page, so the dialog it warns about stays visible behind
+       it and the two cannot end up on opposite sides of the screen. */
+    position: absolute;
+    inset: 0;
+    background: rgba(0, 0, 0, 0.6);
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    padding: 20px;
+    z-index: 10;
+}
+
+.warning-dialog {
+    background: var(--mvpl-surface, #27272a);
+    color: var(--mvpl-text-primary, #e4e4e7);
+    border: 1px solid var(--mvpl-danger, #f87171);
+    border-radius: 8px;
+    box-shadow: 0 8px 24px rgba(0, 0, 0, 0.5);
+    padding: 20px;
+    max-width: 480px;
+    width: 100%;
+    max-height: 100%;
+    overflow-y: auto;
+}
+
+.warning-dialog h3 {
+    margin: 0 0 12px;
+    font-size: 1.05em;
+}
+
+.warning-dialog p {
+    margin: 0 0 10px;
+    font-size: 0.9em;
+    line-height: 1.5;
+}
+
+.warning-hint {
+    color: var(--mvpl-text-secondary, #a1a1aa);
+}
+
+.warning-actions {
+    display: flex;
+    justify-content: flex-end;
+    gap: 10px;
+    margin-top: 16px;
 }
 
 .editor-footer {
@@ -524,7 +766,7 @@ function updateDate(target, field, value) {
 
 .field-tag.active {
     background: var(--mvpl-accent, #00a4dc);
-    color: white;
+    color: var(--mvpl-on-accent, white);
 }
 
 .query-input-row {
@@ -536,6 +778,34 @@ function updateDate(target, field, value) {
 .input-with-btn {
     display: flex;
     gap: 10px;
+}
+
+.field-error {
+    color: var(--mvpl-danger, #f87171);
+    font-size: 0.85em;
+    margin-top: 6px;
+}
+
+.footer-error {
+    margin-right: auto;
+    align-self: center;
+}
+
+.radio-field {
+    margin-bottom: 10px;
+}
+
+.radio-field label {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+}
+
+.section-title {
+    margin: 20px 0 4px;
+    font-size: 1.05em;
+    font-weight: 600;
+    color: var(--mvpl-text-primary, #e4e4e7);
 }
 
 .sub-options {
@@ -551,7 +821,9 @@ function updateDate(target, field, value) {
     border-radius: 4px;
     border: 1px solid var(--mvpl-border, #3f3f46);
     background: var(--mvpl-surface, #27272a);
-    color: white;
+    /* Theme text color, not hardcoded white - on a light theme, --mvpl-surface is a light
+       background, and white text on it is unreadable. */
+    color: var(--mvpl-text-primary, #e4e4e7);
     cursor: pointer;
     font-size: 0.75rem;
 }

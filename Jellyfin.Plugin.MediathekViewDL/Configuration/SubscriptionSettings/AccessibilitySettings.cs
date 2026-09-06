@@ -19,13 +19,75 @@ public record AccessibilitySettings
     public bool AllowAudioDescription { get; init; }
 
     /// <summary>
+    /// Gets a value indicating whether to download versions with "klare Sprache" (speech-optimized
+    /// audio). Off by default, like audio description: such versions used to come in as ordinary
+    /// items whenever the search happened to return them, which is not something to keep doing
+    /// silently.
+    /// </summary>
+    public bool DownloadClearSpeech { get; init; }
+
+    /// <summary>
+    /// Gets a value indicating whether to detect audio-description tracks that MediathekViewWeb's
+    /// search index doesn't surface as a separate result - derived from the main video's URL. The
+    /// audio-description counterpart to
+    /// <see cref="BaseDownloadSettings.DetectUndetectedSecondaryAudio"/>, kept separate so a
+    /// subscription can collect language versions without collecting accessibility tracks, or the
+    /// other way round. Only has an effect while <see cref="AllowAudioDescription"/> is on.
+    /// </summary>
+    public bool DetectUndetectedAudioDescription { get; init; }
+
+    /// <summary>
+    /// Gets a value indicating whether to merge sibling search results that represent the same
+    /// episode with audio description into the episode's download job as an extra audio track. The
+    /// audio-description counterpart to
+    /// <see cref="BaseDownloadSettings.DetectCrossResultAudioVariants"/>. Only has an effect while
+    /// <see cref="AllowAudioDescription"/> is on.
+    /// </summary>
+    public bool DetectCrossResultAudioDescription { get; init; }
+
+    /// <summary>
+    /// Gets a value indicating whether a newly found audio-description track for an episode that
+    /// already exists locally is attached to that existing video as an extra audio track, instead of
+    /// being downloaded as a second, near-duplicate video file. Requires
+    /// <see cref="BaseDownloadSettings.EnhancedDuplicateDetection"/>, which is what reads the
+    /// library in the first place.
+    /// </summary>
+    public bool AddAudioDescriptionToExistingEpisodes { get; init; }
+
+    /// <summary>
+    /// Gets a value indicating whether to detect "klare Sprache" tracks that MediathekViewWeb's
+    /// search index doesn't surface as a separate result - derived from the main video's URL. The
+    /// "klare Sprache" counterpart to <see cref="DetectUndetectedAudioDescription"/>, kept separate
+    /// so a subscription can collect one kind without the other. Only has an effect while
+    /// <see cref="DownloadClearSpeech"/> is on.
+    /// </summary>
+    public bool DetectUndetectedClearSpeech { get; init; }
+
+    /// <summary>
+    /// Gets a value indicating whether to merge sibling search results that represent the same
+    /// episode with "klare Sprache" into the episode's download job as an extra audio track. The
+    /// "klare Sprache" counterpart to <see cref="DetectCrossResultAudioDescription"/>. Only has an
+    /// effect while <see cref="DownloadClearSpeech"/> is on.
+    /// </summary>
+    public bool DetectCrossResultClearSpeech { get; init; }
+
+    /// <summary>
+    /// Gets a value indicating whether a newly found "klare Sprache" track for an episode that
+    /// already exists locally is attached to that existing video as an extra audio track. The
+    /// "klare Sprache" counterpart to <see cref="AddAudioDescriptionToExistingEpisodes"/>, and like
+    /// it, requires <see cref="BaseDownloadSettings.EnhancedDuplicateDetection"/>.
+    /// </summary>
+    public bool AddClearSpeechToExistingEpisodes { get; init; }
+
+    /// <summary>
     /// Gets a value indicating whether to allow downloading versions with sign language (Gebärdensprache).
     /// </summary>
     public bool AllowSignLanguage { get; init; }
 
     /// <summary>
-    /// Gets the audio-track language (3-letter ISO code, e.g. "eng") an item must have - in addition
-    /// to its normal main track - for it to be downloaded at all. Checked against every audio track
+    /// Gets the audio-track language(s) an item must have - in addition to its normal main track - for
+    /// it to be downloaded at all: ISO 639 codes separated by commas (e.g. "eng" or "eng, fra"), where
+    /// any one of them is enough. Checked against every audio track
     /// the item ends up with: the main track's own language, any secondary track derived from the
     /// main video's URL (see <see cref="BaseDownloadSettings.DetectUndetectedSecondaryAudio"/>), and
     /// any secondary track merged in from a sibling search result (see

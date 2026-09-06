@@ -66,6 +66,7 @@ describe('SubscriptionFactory', () => {
             const defaults = {
                 SeriesSettings: {
                     EnforceSeriesParsing: true,
+                    ExcludeSeries: true,
                     AllowAbsoluteEpisodeNumbering: true,
                     TreatNonEpisodesAsExtras: true,
                     SaveTrailers: false,
@@ -78,6 +79,7 @@ describe('SubscriptionFactory', () => {
             const subscription = SubscriptionFactory.createDefault(defaults)
             // Assert
             expect(subscription.Series.EnforceSeriesParsing).toBe(true)
+            expect(subscription.Series.ExcludeSeries).toBe(true)
             expect(subscription.Series.AllowAbsoluteEpisodeNumbering).toBe(true)
             expect(subscription.Series.TreatNonEpisodesAsExtras).toBe(true)
             expect(subscription.Series.SaveTrailers).toBe(false)
@@ -93,6 +95,13 @@ describe('SubscriptionFactory', () => {
             expect(subscription.Series.SaveTrailers).toBe(true)
             expect(subscription.Series.SaveInterviews).toBe(true)
             expect(subscription.Series.SaveGenericExtras).toBe(true)
+        })
+
+        it('ShouldDefaultExcludeSeriesToFalse_WhenNotProvided', () => {
+            // Arrange / Act
+            const subscription = SubscriptionFactory.createDefault({})
+            // Assert
+            expect(subscription.Series.ExcludeSeries).toBe(false)
         })
 
         it('ShouldUseMetadataSettingsFlags_WhenProvided', () => {
@@ -131,6 +140,34 @@ describe('SubscriptionFactory', () => {
             expect(subscription.Accessibility.AllowAudioDescription).toBe(true)
             expect(subscription.Accessibility.AllowSignLanguage).toBe(true)
             expect(subscription.Accessibility.RequiredAudioLanguage).toBe('eng')
+        })
+
+        it('ShouldKeepTheTwoAccessibilityKindsApart_WhenOnlyOneIsConfigured', () => {
+            // Arrange: audio description looks for its own tracks, "klare Sprache" does not.
+            const defaults = {
+                AccessibilitySettings: {
+                    AllowAudioDescription: true,
+                    DetectUndetectedAudioDescription: true,
+                    DetectCrossResultAudioDescription: true,
+                    AddAudioDescriptionToExistingEpisodes: true
+                }
+            }
+            // Act
+            const subscription = SubscriptionFactory.createDefault(defaults)
+            // Assert
+            expect(subscription.Accessibility.DetectUndetectedAudioDescription).toBe(true)
+            expect(subscription.Accessibility.DetectCrossResultAudioDescription).toBe(true)
+            expect(subscription.Accessibility.AddAudioDescriptionToExistingEpisodes).toBe(true)
+            expect(subscription.Accessibility.DetectUndetectedClearSpeech).toBe(false)
+            expect(subscription.Accessibility.DetectCrossResultClearSpeech).toBe(false)
+            expect(subscription.Accessibility.AddClearSpeechToExistingEpisodes).toBe(false)
+        })
+
+        it('ShouldDefaultClearSpeechToOff_WhenNotProvided', () => {
+            // Act
+            const subscription = SubscriptionFactory.createDefault()
+            // Assert
+            expect(subscription.Accessibility.DownloadClearSpeech).toBe(false)
         })
 
         it('ShouldDefaultRequiredAudioLanguageToEmptyString_WhenNotProvided', () => {

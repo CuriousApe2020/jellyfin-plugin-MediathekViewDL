@@ -42,6 +42,35 @@ function toCss(color) {
   return `rgb(${Math.round(color.r)}, ${Math.round(color.g)}, ${Math.round(color.b)})`
 }
 
+/**
+ * Composites a possibly translucent color over an opaque backdrop, exactly as the
+ * browser paints it.
+ *
+ * Jellyfin's MUI palette defines several of its tones with alpha - on the default
+ * dark theme the divider is `rgba(255, 255, 255, 0.12)` and the secondary text tone
+ * `rgba(255, 255, 255, 0.7)`. Dropping that alpha (which `toCss` does) turns both into
+ * pure white, so anything using the divider as a *background* - the search-field tags
+ * in the subscription editor - became white text on a white pill, and the derived
+ * "readable foreground" was computed against white as well and came out dark on dark.
+ * Flattening first keeps the measured color looking like what the user actually sees,
+ * and makes every luminance test operate on that same visible color.
+ */
+function flatten(color, backdrop) {
+  if (!color) {
+    return null
+  }
+  const alpha = color.a === undefined ? 1 : color.a
+  if (alpha >= 1) {
+    return color
+  }
+  return {
+    r: backdrop.r + (color.r - backdrop.r) * alpha,
+    g: backdrop.g + (color.g - backdrop.g) * alpha,
+    b: backdrop.b + (color.b - backdrop.b) * alpha,
+    a: 1,
+  }
+}
+
 function mix(from, to, weight) {
   return {
     r: from.r + (to.r - from.r) * weight,
@@ -56,6 +85,30 @@ function relativeLuminance(color) {
     return c <= 0.03928 ? c / 12.92 : Math.pow((c + 0.055) / 1.055, 2.4)
   }
   return 0.2126 * channel(color.r) + 0.7152 * channel(color.g) + 0.0722 * channel(color.b)
+}
+
+/**
+ * Foreground for text/icons sitting *on top of* `background`: white, unless
+ * that background is itself light, in which case a near-black.
+ *
+ * Several of our controls sit on a theme-derived background (the accent
+ * color, the divider color) whose lightness can't be known in advance -
+ * hardcoding `color: white` there is what made buttons unreadable ("white on
+ * white") on light themes.
+ *
+ * Deliberately a lightness test rather than "pick the higher WCAG contrast
+ * ratio": Jellyfin's own default accent (#00a4dc) actually scores better with
+ * dark text, but Jellyfin itself renders white on it, and blending in with the
+ * host UI is the whole point of this module. So white stays the default and we
+ * only flip when it would genuinely be unreadable. The 0.5 threshold matches
+ * the `isDark` test used for the rest of the palette below.
+ */
+function contrastText(background) {
+  const white = { r: 255, g: 255, b: 255 }
+  // The plugin's darkest palette tone rather than pure black, so the result
+  // still looks at home in the surrounding design.
+  const nearBlack = { r: 24, g: 24, b: 27 }
+  return relativeLuminance(background) < 0.5 ? white : nearBlack
 }
 
 /** Parses a `#rgb`/`#rgba`/`#rrggbb`/`#rrggbbaa` hex color string into { r, g, b, a }, or null if malformed. */
@@ -116,12 +169,19 @@ function readJellyfinColor(name) {
 
 /**
  * Measures the active Jellyfin theme (via its --jf-palette-* CSS custom
- * properties) and sets --mvpl-* custom properties on `root` (should be an
- * ancestor of everything this plugin renders, so the variables cascade to
- * our components without ever leaking into the rest of the Jellyfin
- * dashboard). Kept async for compatibility with existing callers that
+ * properties) and sets --mvpl-* custom properties on `root` and on
+ * document.body. Kept async for compatibility with existing callers that
  * already await/chain this - the read itself is now fully synchronous, no
  * animation frames needed.
+ *
+ * Body as well as the page, because the dialogs are rendered through
+ * <Teleport to="body"> and therefore sit *beside* the page element rather than
+ * inside it. Custom properties only cascade downwards, so a dialog never saw
+ * these and silently fell back to the hardcoded dark palette baked into every
+ * var() - which on a light Jellyfin theme is a dark dialog on a light page.
+ * Writing them one level up is enough for both. These names are all
+ * --mvpl-prefixed and nothing but this plugin's own stylesheet reads them, so
+ * there is nothing for them to collide with up there.
  */
 export async function applyJellyfinTheme(root) {
   try {
@@ -132,23 +192,27 @@ export async function applyJellyfinTheme(root) {
     // itself is unavailable (e.g. standalone dev preview with no Jellyfin body to read from).
     const DEFAULT_ACCENT = { r: 0, g: 164, b: 220, a: 1 }
 
-    const bg = readJellyfinColor('--jf-palette-background-default') || DEFAULT_BG
-    const text = readJellyfinColor('--jf-palette-text-primary') || DEFAULT_TEXT
+    // Every measured tone is flattened onto what sits behind it, so a translucent
+    // palette entry becomes the opaque color the user actually sees (see flatten()).
+    const bg = flatten(readJellyfinColor('--jf-palette-background-default'), DEFAULT_BG) || DEFAULT_BG
+    const text = flatten(readJellyfinColor('--jf-palette-text-primary'), bg) || DEFAULT_TEXT
     const isDark = relativeLuminance(bg) < 0.5
     const surfaceTint = isDark ? { r: 255, g: 255, b: 255 } : { r: 0, g: 0, b: 0 }
     const sunkenTint = isDark ? { r: 0, g: 0, b: 0 } : { r: 255, g: 255, b: 255 }
 
-    const surface = readJellyfinColor('--jf-palette-background-paper') || mix(bg, surfaceTint, 0.06)
-    const textSecondary = readJellyfinColor('--jf-palette-text-secondary') || mix(text, bg, 0.35)
+    const surface = flatten(readJellyfinColor('--jf-palette-background-paper'), bg) || mix(bg, surfaceTint, 0.06)
+    const textSecondary = flatten(readJellyfinColor('--jf-palette-text-secondary'), bg) || mix(text, bg, 0.35)
     // Jellyfin doesn't expose a dedicated "muted" text tone - always derive it from
     // whichever secondary tone we ended up with (measured or fallback).
     const textMuted = mix(textSecondary, bg, 0.35)
-    const divider = readJellyfinColor('--jf-palette-divider') || mix(bg, surfaceTint, 0.2)
-    const accent = readJellyfinColor('--jf-palette-primary-main') || DEFAULT_ACCENT
+    // Over the surface rather than the page: the divider is drawn as a border on, and
+    // as the tag background inside, our surface-colored panels.
+    const divider = flatten(readJellyfinColor('--jf-palette-divider'), surface) || mix(bg, surfaceTint, 0.2)
+    const accent = flatten(readJellyfinColor('--jf-palette-primary-main'), bg) || DEFAULT_ACCENT
     // Jellyfin's own stylesheet already uses --jf-palette-primary-dark as the
     // hover/active shade for this same button style (.button-submit:hover), so
     // prefer it over deriving our own darkened variant.
-    const accentHover = readJellyfinColor('--jf-palette-primary-dark') || mix(accent, sunkenTint, 0.15)
+    const accentHover = flatten(readJellyfinColor('--jf-palette-primary-dark'), bg) || mix(accent, sunkenTint, 0.15)
 
     const vars = {
       '--mvpl-bg': toCss(bg),
@@ -161,10 +225,17 @@ export async function applyJellyfinTheme(root) {
       '--mvpl-border-hover': toCss(mix(divider, surfaceTint, 0.3)),
       '--mvpl-accent': toCss(accent),
       '--mvpl-accent-hover': toCss(accentHover),
+      // Readable foreground for the two theme-derived backgrounds we put text/icons on.
+      // Never hardcode `white` against these: on a light theme the divider is a light
+      // gray and a light accent is possible too, which is what made these controls
+      // unreadable before.
+      '--mvpl-on-accent': toCss(contrastText(accent)),
+      '--mvpl-on-border': toCss(contrastText(divider)),
     }
 
     for (const [key, value] of Object.entries(vars)) {
       root.style.setProperty(key, value)
+      document.body?.style.setProperty(key, value)
     }
   } catch (error) {
     // Never let theme detection break the settings page.
