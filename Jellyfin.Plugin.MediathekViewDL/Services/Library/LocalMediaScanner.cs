@@ -151,8 +151,8 @@ public class LocalMediaScanner : ILocalMediaScanner
                         // reports the language it actually carries instead of silently defaulting to
                         // German (which would make us re-fetch it on every run).
                         videoInfo.Language = _languageDetectionService
-                            .DetectLanguage(Path.GetFileName(file), videoInfo.Language)
-                            .LanguageCode;
+                            .DetectLanguage(Path.GetFileName(file))
+                            .Resolve(videoInfo.Language);
                     }
 
                     result.Files.Add(new ScannedFile

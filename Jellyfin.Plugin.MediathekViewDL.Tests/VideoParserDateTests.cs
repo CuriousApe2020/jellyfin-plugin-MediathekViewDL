@@ -18,10 +18,12 @@ public class VideoParserDateTests
 
         _videoParser = new VideoParser(_mockLogger.Object, _mockLanguageDetectionService.Object);
 
-        _mockLanguageDetectionService.Setup(s => s.DetectLanguage(It.IsAny<string>(), It.IsAny<string>()))
-            .Returns((string title, string _) =>
+        _mockLanguageDetectionService.Setup(s => s.DetectLanguage(It.IsAny<string>()))
+            .Returns((string title) => new LanguageDetectionResult
             {
-                return new LanguageDetectionResult { LanguageCode = "de", CleanedTitle = title };
+                Finding = LanguageFinding.Named,
+                LanguageCode = "deu",
+                CleanedTitle = title
             });
     }
 

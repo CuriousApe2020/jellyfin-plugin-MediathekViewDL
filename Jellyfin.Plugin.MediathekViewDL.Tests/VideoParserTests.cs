@@ -21,11 +21,16 @@ public class VideoParserTests
         _videoParser = new VideoParser(_mockLogger.Object, _mockLanguageDetectionService.Object);
 
         // Setup default behavior for the language detection mock
-        _mockLanguageDetectionService.Setup(s => s.DetectLanguage(It.IsAny<string>(), It.IsAny<string>()))
-            .Returns((string title, string _) =>
+        _mockLanguageDetectionService.Setup(s => s.DetectLanguage(It.IsAny<string>()))
+            .Returns((string title) =>
             {
                 var cleaned = title.Replace("(Englisch)", "").Trim();
-                return new LanguageDetectionResult { LanguageCode = "de", CleanedTitle = cleaned };
+                return new LanguageDetectionResult
+                {
+                    Finding = LanguageFinding.Named,
+                    LanguageCode = "deu",
+                    CleanedTitle = cleaned
+                };
             });
     }
 
@@ -155,14 +160,49 @@ public class VideoParserTests
     [InlineData("ARTE.DE", "deu")]
     [InlineData("ARTE.FR", "fra")]
     [InlineData("arte.fr", "fra")]
-    public void ParseVideoInfo_ShouldPassChannelDefaultLanguageToDetection(string? channel, string expectedDefaultLanguage)
+    public void ParseVideoInfo_ShouldApplyChannelDefaultLanguage_WhenTitleNamesNone(string? channel, string expectedDefaultLanguage)
     {
+        // Arrange: a title that says nothing about its language - the case the channel default
+        // exists for. Asserting on the resulting language rather than on the call the parser makes
+        // keeps this test about the outcome the user sees, which is what actually has to be right.
+        _mockLanguageDetectionService.Setup(s => s.DetectLanguage(It.IsAny<string>()))
+            .Returns((string title) => new LanguageDetectionResult
+            {
+                Finding = LanguageFinding.NotFound,
+                CleanedTitle = title
+            });
+
         // Act
-        _videoParser.ParseVideoInfo(null, "Irgendein Titel", channel);
+        var result = _videoParser.ParseVideoInfo(null, "Irgendein Titel", channel);
 
         // Assert
-        _mockLanguageDetectionService.Verify(
-            s => s.DetectLanguage("Irgendein Titel", expectedDefaultLanguage),
-            Times.Once);
+        Assert.NotNull(result);
+        Assert.Equal(expectedDefaultLanguage, result.Language);
+        Assert.False(result.IsOriginalVersion);
+    }
+
+    [Theory]
+    [InlineData("ARTE.FR")]
+    [InlineData("ARD")]
+    public void ParseVideoInfo_ShouldNotApplyChannelDefault_ToAnUnnamedOriginalVersion(string channel)
+    {
+        // Arrange: an original-version marker means "not this channel's usual language", so the
+        // channel default is the one answer that must not be used. It stays undetermined until a
+        // broadcaster lookup or the configured policy fills it in.
+        _mockLanguageDetectionService.Setup(s => s.DetectLanguage(It.IsAny<string>()))
+            .Returns((string title) => new LanguageDetectionResult
+            {
+                Finding = LanguageFinding.OriginalVersionUnnamed,
+                MatchedIdentifier = "OV",
+                CleanedTitle = title
+            });
+
+        // Act
+        var result = _videoParser.ParseVideoInfo(null, "Irgendein Titel (OV)", channel);
+
+        // Assert
+        Assert.NotNull(result);
+        Assert.True(OriginalVersionLanguagePolicy.IsUndefined(result.Language));
+        Assert.True(result.IsOriginalVersion);
     }
 }

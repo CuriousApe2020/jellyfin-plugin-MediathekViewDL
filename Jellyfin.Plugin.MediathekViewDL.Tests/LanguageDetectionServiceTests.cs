@@ -94,8 +94,91 @@ public class LanguageDetectionServiceTests
         // Act
         var result = _service.DetectLanguage(inputTitle);
 
-        // Assert
-        Assert.Equal(expectedLanguage, result.LanguageCode);
+        // Assert: Resolve applies the caller's default the way detection used to do internally, so
+        // every expectation here is unchanged from before the finding was made explicit - which is
+        // the point: the split separates "what the title said" from "what to assume", it does not
+        // change what any of these titles end up tagged with.
+        Assert.Equal(expectedLanguage, result.Resolve("deu"));
         Assert.Equal(expectedCleanedTitle, result.CleanedTitle);
+    }
+
+    [Theory]
+    // The download side derives three-letter codes from the API, so a sidecar named with the
+    // two-letter form used to scan as "en" while the same track was looked for as "eng". The two
+    // never matched, the track counted as missing, and it was fetched again on every single run.
+    [InlineData("S02E14 - Opfer.en.mka", "eng")]
+    [InlineData("S02E14 - Opfer.eng.mka", "eng")]
+    [InlineData("Serie.fr.mka", "fra")]
+    [InlineData("Serie.fra.mka", "fra")]
+    [InlineData("Serie.nl.mka", "nld")]
+    public void DetectLanguage_ShouldNormalizeFilenameSuffix_ToTheThreeLetterForm(string fileName, string expectedLanguage)
+    {
+        // Act
+        var result = _service.DetectLanguage(fileName);
+
+        // Assert
+        Assert.Equal(LanguageFinding.Named, result.Finding);
+        Assert.Equal(expectedLanguage, result.LanguageCode);
+    }
+
+    [Theory]
+    [InlineData("Film Title (OV)")]
+    [InlineData("Another Movie (OmU)")]
+    [InlineData("Folge 6: Die Bande (S02/E06) (Originalversion)")]
+    public void DetectLanguage_ShouldReportOriginalVersion_SeparatelyFromAMissingLanguage(string title)
+    {
+        // Act
+        var result = _service.DetectLanguage(title);
+
+        // Assert: the marker is a fact about the item, so it survives on its own rather than being
+        // flattened into a language code that says only "unknown".
+        Assert.Equal(LanguageFinding.OriginalVersionUnnamed, result.Finding);
+        Assert.Null(result.LanguageCode);
+
+        // And it must not be answered with the channel default: an original version is precisely
+        // the item that is not in the channel's usual language.
+        Assert.Equal(LanguageCodes.Undetermined, result.Resolve("fra"));
+    }
+
+    [Theory]
+    [InlineData("Gartenreise: Vielfältige Gartenkunst in Dänemark")]
+    [InlineData("Heinz (S01/E08)")]
+    public void DetectLanguage_ShouldReportNotFound_WhenTheTitleNamesNoLanguage(string title)
+    {
+        // Act
+        var result = _service.DetectLanguage(title);
+
+        // Assert: nothing was found, so the caller's default applies - and it really is the
+        // caller's, which is what lets an ARTE.FR item default to French instead of German.
+        Assert.Equal(LanguageFinding.NotFound, result.Finding);
+        Assert.Null(result.LanguageCode);
+        Assert.Equal("fra", result.Resolve("fra"));
+        Assert.Equal("deu", result.Resolve("deu"));
+    }
+
+    [Fact]
+    public void DetectLanguage_ShouldNeverEmitACodeTheRestOfThePluginCannotMatch()
+    {
+        // Every code the detector reports has to survive a round trip through the normalizer,
+        // because that is the form every comparison downstream uses. This is the invariant the
+        // two-letter filename suffix used to break.
+        string[] titles =
+        [
+            "Am Limit (S02/E03) (Englisch)", "Some Title (eng)", "S02E14 - Opfer.en.mka",
+            "Serie.fr.mka", "Ein Film (nl)", "Film Title (OV)", "Heinz (S01/E08)",
+        ];
+
+        foreach (var title in titles)
+        {
+            var result = _service.DetectLanguage(title);
+            if (result.Finding != LanguageFinding.Named)
+            {
+                Assert.Null(result.LanguageCode);
+                continue;
+            }
+
+            Assert.Equal(result.LanguageCode, LanguageCodes.Normalize(result.LanguageCode));
+            Assert.Equal(3, result.LanguageCode!.Length);
+        }
     }
 }

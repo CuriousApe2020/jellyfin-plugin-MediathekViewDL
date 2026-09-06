@@ -220,6 +220,51 @@ namespace Jellyfin.Plugin.MediathekViewDL.Tests
             Assert.Contains(".eng.mka", paths.MainFilePath);
         }
 
+        [Theory]
+        [InlineData("en", ".eng.mka")]
+        [InlineData("eng", ".eng.mka")]
+        [InlineData("fr", ".fra.mka")]
+        public void GenerateDownloadPaths_ShouldWriteTheThreeLetterForm_WhateverFormReachesIt(string language, string expectedSuffix)
+        {
+            // Arrange: a two-letter code can reach the builder from an existing file name, and
+            // writing it through unchanged would put a suffix on disk that the download side - which
+            // always works in three-letter codes - cannot match on the next run.
+            var config = new PluginConfiguration();
+            config.Paths.DefaultDownloadPath = "/tmp/downloads";
+            _configProviderMock.Setup(x => x.ConfigurationOrNull).Returns(config);
+            var service = new FileNameBuilderService(_loggerMock.Object, _configProviderMock.Object, _libraryManagerMock.Object);
+
+            var videoInfo = new VideoInfo { Title = "EnglishMovie", Language = language };
+            var subscription = new Subscription { Name = "TestSub" };
+
+            // Act
+            var paths = service.GenerateDownloadPaths(videoInfo, subscription, DownloadContext.Subscription);
+
+            // Assert
+            Assert.Contains(expectedSuffix, paths.MainFilePath);
+        }
+
+        [Fact]
+        public void GenerateDownloadPaths_ShouldNotAppendALanguageSuffix_ForGermanInTheTwoLetterForm()
+        {
+            // Arrange: "de" is German just as much as "deu" is. Comparing the raw string appended a
+            // pointless ".de" to a German video and turned it into a sidecar audio file.
+            var config = new PluginConfiguration();
+            config.Paths.DefaultDownloadPath = "/tmp/downloads";
+            _configProviderMock.Setup(x => x.ConfigurationOrNull).Returns(config);
+            var service = new FileNameBuilderService(_loggerMock.Object, _configProviderMock.Object, _libraryManagerMock.Object);
+
+            var videoInfo = new VideoInfo { Title = "GermanMovie", Language = "de" };
+            var subscription = new Subscription { Name = "TestSub" };
+
+            // Act
+            var paths = service.GenerateDownloadPaths(videoInfo, subscription, DownloadContext.Subscription);
+
+            // Assert
+            Assert.DoesNotContain(".de.", paths.MainFilePath);
+            Assert.EndsWith(".mkv", paths.MainFilePath);
+        }
+
          [Fact]
         public void GenerateDownloadPaths_ShouldReturnMkv_WhenNotGerman_AndDownloadFullVideoEnabled()
         {

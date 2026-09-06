@@ -73,13 +73,18 @@ public class LanguageDetectionService : ILanguageDetectionService
     /// Detects the language from a given title string.
     /// </summary>
     /// <param name="title">The title string to analyze.</param>
-    /// <param name="defaultLanguage">The default 3-letter ISO language code to return if no language is detected.</param>
-    /// <returns>A <see cref="LanguageDetectionResult"/> object with the detected language and cleaned title.</returns>
-    public virtual LanguageDetectionResult DetectLanguage(string title, string defaultLanguage = "deu")
+    /// <returns>
+    /// A <see cref="LanguageDetectionResult"/> saying what the title told us and carrying the
+    /// cleaned title. This reports a finding rather than a language code: deciding what to do when
+    /// the title names nothing, or announces an original version without naming its language, is
+    /// the caller's business, not the detector's. Use
+    /// <see cref="LanguageDetectionResult.Resolve"/> for the plain default-applying behaviour.
+    /// </returns>
+    public virtual LanguageDetectionResult DetectLanguage(string title)
     {
         if (string.IsNullOrWhiteSpace(title))
         {
-            return new LanguageDetectionResult { LanguageCode = defaultLanguage, CleanedTitle = title ?? string.Empty };
+            return NotFound(title ?? string.Empty);
         }
 
         var matches = _parenthesesRegex.Matches(title);
@@ -94,22 +99,24 @@ public class LanguageDetectionService : ILanguageDetectionService
 
             if (_ovIdentifiers.Contains(content))
             {
-                string cleanedTitle = GetCleandRegexMatch(title, match);
-
-                // "Instantly return" with "und" code if an OV tag was found.
-                return new LanguageDetectionResult { LanguageCode = "und", MatchedIdentifier = content, CleanedTitle = cleanedTitle };
+                // An original-version marker is a finding in its own right, not a missing value:
+                // the title states that this is *not* the channel's default language, without
+                // saying what it is instead. Callers can look that up (see the broadcaster
+                // resolvers) or apply their configured policy; either way they need to know the
+                // marker was there, which reporting it as a bare "und" code used to hide.
+                return new LanguageDetectionResult
+                {
+                    Finding = LanguageFinding.OriginalVersionUnnamed,
+                    MatchedIdentifier = content,
+                    CleanedTitle = GetCleandRegexMatch(title, match)
+                };
             }
             else if (_languageDataList.Any(ld => ld.LanguageNames.Contains(content)))
             {
                 var langData = _languageDataList.First(ld => ld.LanguageNames.Contains(content));
-                string cleanedTitle = GetCleandRegexMatch(title, match);
 
-                return new LanguageDetectionResult
-                {
-                    LanguageCode = langData.ThreeLetterIsoName,
-                    MatchedIdentifier = content,
-                    CleanedTitle = cleanedTitle
-                };
+                return Named(langData.ThreeLetterIsoName, content, GetCleandRegexMatch(title, match))
+                    ?? NotFound(title);
             }
         }
 
@@ -135,32 +142,62 @@ public class LanguageDetectionService : ILanguageDetectionService
             var byCode = _languageDataList.Find(ld => ld.ThreeLetterIsoName.Equals(content, StringComparison.OrdinalIgnoreCase));
             if (byCode != null)
             {
-                return new LanguageDetectionResult
-                {
-                    LanguageCode = byCode.ThreeLetterIsoName,
-                    MatchedIdentifier = content,
-                    CleanedTitle = GetCleandRegexMatch(title, match)
-                };
+                return Named(byCode.ThreeLetterIsoName, content, GetCleandRegexMatch(title, match))
+                    ?? NotFound(title);
             }
         }
 
         // Next, check for a language extension in the filename (if its an filename).
+        //
+        // Both the two- and three-letter forms are accepted here, because this reads names that
+        // already exist on disk: a sidecar may have been written by an older version of the plugin,
+        // by another tool, or by hand, and Jellyfin's own convention is the two-letter one. The
+        // code is normalized on the way out, so "Show.en.mka" reports "eng" - the same value the
+        // download side derives from the API. Reporting the raw segment instead is what used to
+        // make the two sides disagree, so an existing English track looked missing and was fetched
+        // again on every run.
         string langExtension = GetLanguageExtension(title);
         if (!string.IsNullOrEmpty(langExtension) && _languageDataList.Any(id => id.TwoLetterISOLanguageName.Equals(langExtension, StringComparison.OrdinalIgnoreCase) ||
                                            id.ThreeLetterIsoName.Equals(langExtension, StringComparison.OrdinalIgnoreCase)))
         {
-            string cleanedTitle = GetCleanedLanguageExtensionTitle(title, langExtension);
-            return new LanguageDetectionResult
+            var named = Named(langExtension, langExtension, GetCleanedLanguageExtensionTitle(title, langExtension));
+            if (named is not null)
             {
-                LanguageCode = langExtension,
-                MatchedIdentifier = langExtension,
-                CleanedTitle = cleanedTitle
-            };
+                return named;
+            }
         }
 
-        // Return the default if no language was detected.
-        return new LanguageDetectionResult { LanguageCode = defaultLanguage, CleanedTitle = title };
+        return NotFound(title);
     }
+
+    /// <summary>
+    /// Builds a <see cref="LanguageFinding.Named"/> result, normalizing the code into the plugin's
+    /// three-letter form. Returns null when the value names no language after normalization, so
+    /// callers fall through to the remaining detection steps instead of emitting a code the rest
+    /// of the plugin cannot match.
+    /// </summary>
+    private static LanguageDetectionResult? Named(string languageCode, string matchedIdentifier, string cleanedTitle)
+    {
+        var normalized = LanguageCodes.Normalize(languageCode);
+        if (normalized is null)
+        {
+            return null;
+        }
+
+        return new LanguageDetectionResult
+        {
+            Finding = LanguageFinding.Named,
+            LanguageCode = normalized,
+            MatchedIdentifier = matchedIdentifier,
+            CleanedTitle = cleanedTitle
+        };
+    }
+
+    /// <summary>
+    /// Builds a result for a title that carried no language information at all.
+    /// </summary>
+    private static LanguageDetectionResult NotFound(string title)
+        => new() { Finding = LanguageFinding.NotFound, CleanedTitle = title };
 
     /// <summary>
     /// Extracts a potential language extension from the title.

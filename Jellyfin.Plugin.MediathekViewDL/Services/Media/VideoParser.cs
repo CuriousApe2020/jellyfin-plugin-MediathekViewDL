@@ -97,8 +97,15 @@ public class VideoParser : IVideoParser
         var ctx = new ParsingContext(mediaTitle, topic ?? string.Empty);
 
         // Language Detection
-        var languageDetectionResult = _languageDetectionService.DetectLanguage(mediaTitle, ChannelDefaultLanguage.GetDefault(channel));
-        ctx.Result.Language = languageDetectionResult.LanguageCode;
+        //
+        // The channel default only applies when the title said nothing at all. An item that
+        // announced an original version is the one case where the channel default is actively
+        // wrong - that marker means "not the usual language for this channel" - so it stays
+        // undetermined here and is filled in later by a broadcaster lookup or the configured
+        // policy.
+        var languageDetectionResult = _languageDetectionService.DetectLanguage(mediaTitle);
+        ctx.Result.Language = languageDetectionResult.Resolve(ChannelDefaultLanguage.GetDefault(channel));
+        ctx.Result.IsOriginalVersion = languageDetectionResult.Finding == LanguageFinding.OriginalVersionUnnamed;
         ctx.UpdateTitle(languageDetectionResult.CleanedTitle);
 
         // Read Bool Flags
