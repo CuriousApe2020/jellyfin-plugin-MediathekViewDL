@@ -302,14 +302,26 @@ namespace Jellyfin.Plugin.MediathekViewDL.Tests
         private (double Score, AdoptionMatchSource Source) InvokeCalculateMatchScoreWithSource(VideoInfo localInfo, ApiResultWithInfo apiResult, string? urlFromInfo)
         {
             var method = typeof(FileAdoptionService).GetMethod("CalculateMatchScoreWithSource", BindingFlags.NonPublic | BindingFlags.Instance);
-            var result = method.Invoke(_service, new object[] { localInfo, apiResult, urlFromInfo });
+            Assert.NotNull(method);
+
+            // urlFromInfo is deliberately nullable - the method under test accepts a missing URL,
+            // so the argument array has to be object?[] rather than object[].
+            var result = method.Invoke(_service, new object?[] { localInfo, apiResult, urlFromInfo });
+            Assert.NotNull(result);
 
             // Handle the ValueTuple return type from Reflection
             var type = result.GetType();
-            var score = (double)type.GetField("Item1").GetValue(result);
-            var source = (AdoptionMatchSource)type.GetField("Item2").GetValue(result);
+            var scoreField = type.GetField("Item1");
+            var sourceField = type.GetField("Item2");
+            Assert.NotNull(scoreField);
+            Assert.NotNull(sourceField);
 
-            return (score, source);
+            var scoreValue = scoreField.GetValue(result);
+            var sourceValue = sourceField.GetValue(result);
+            Assert.NotNull(scoreValue);
+            Assert.NotNull(sourceValue);
+
+            return ((double)scoreValue, (AdoptionMatchSource)sourceValue);
         }
     }
 
