@@ -30,8 +30,33 @@ public class LanguageDetectionService : ILanguageDetectionService
         var parenthesesPattern = @"\((?<content>[^)]*)\)";
         _parenthesesRegex = new Regex(parenthesesPattern, RegexOptions.Compiled);
 
-        // 2. Build and compile regex for all neutral cultures.
+        // 2. Seed the vocabulary from the plugin's own table, then let the runtime's culture data
+        // add whatever else it knows.
+        //
+        // The table has to come first because the culture data is not dependable: it reads from ICU
+        // on Linux, and on a host running invariant globalization - or a container image with ICU
+        // stripped out - the German display names simply are not there. Detection then failed to
+        // recognize "(Französisch)" and "(Niederländisch)", the very markers the German
+        // broadcasters use, and every foreign-language item quietly counted as German. Seeding from
+        // the table makes the answer the same on every host; the cultures below still contribute
+        // native spellings ("français") and languages the table does not list, so nothing that is
+        // recognized today stops being recognized.
         _languageDataList = new List<LanguageData>();
+        var byThreeLetterCode = new Dictionary<string, LanguageData>(StringComparer.OrdinalIgnoreCase);
+
+        foreach (var entry in Iso639Languages.Entries)
+        {
+            var data = new LanguageData
+            {
+                ThreeLetterIsoName = entry.ThreeLetterCode,
+                TwoLetterISOLanguageName = entry.TwoLetterCode,
+                LanguageNames = new HashSet<string>(entry.Names, StringComparer.OrdinalIgnoreCase),
+            };
+
+            _languageDataList.Add(data);
+            byThreeLetterCode[entry.ThreeLetterCode] = data;
+        }
+
         var originalUiCulture = Thread.CurrentThread.CurrentUICulture;
         try
         {
@@ -55,13 +80,29 @@ public class LanguageDetectionService : ILanguageDetectionService
                     continue;
                 }
 
-                _languageDataList.Add(new LanguageData
+                // A language the table already covers keeps its table entry and only gains the
+                // extra spellings, so the shipped three-letter code stays authoritative.
+                if (byThreeLetterCode.TryGetValue(culture.ThreeLetterISOLanguageName, out var existing))
+                {
+                    existing.LanguageNames.UnionWith(identifiers);
+                    continue;
+                }
+
+                var added = new LanguageData
                 {
                     ThreeLetterIsoName = culture.ThreeLetterISOLanguageName,
                     TwoLetterISOLanguageName = culture.TwoLetterISOLanguageName,
                     LanguageNames = identifiers,
-                });
+                };
+
+                _languageDataList.Add(added);
+                byThreeLetterCode[culture.ThreeLetterISOLanguageName] = added;
             }
+        }
+        catch (CultureNotFoundException)
+        {
+            // No usable culture data on this host - the table above already covers the languages
+            // that actually appear in broadcaster titles, so detection carries on with it alone.
         }
         finally
         {

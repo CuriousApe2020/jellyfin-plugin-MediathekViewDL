@@ -1,5 +1,4 @@
 using System;
-using System.Globalization;
 using System.Net.Http;
 using System.Text.Json;
 using System.Text.RegularExpressions;
@@ -150,25 +149,12 @@ public class ArteOriginalVersionLanguageResolver : IBroadcasterOriginalVersionLa
             return false;
         }
 
-        var audioLanguage = audioLanguageProperty.GetString();
-        if (string.IsNullOrWhiteSpace(audioLanguage) || audioLanguage.Equals("und", StringComparison.OrdinalIgnoreCase))
-        {
-            return false;
-        }
-
-        languageCode = ToThreeLetterCode(audioLanguage);
+        // Normalizing here rather than translating the code by hand: this used to call
+        // CultureInfo directly, which answers nothing on a host without full ICU data, so arte's
+        // original-version language silently failed to resolve there. LanguageCodes also covers the
+        // placeholder values ("und" and friends) that arte reports when it has no real language,
+        // which this method used to check for separately.
+        languageCode = LanguageCodes.Normalize(audioLanguageProperty.GetString());
         return languageCode is not null;
-    }
-
-    private static string? ToThreeLetterCode(string twoLetterCode)
-    {
-        try
-        {
-            return new CultureInfo(twoLetterCode).ThreeLetterISOLanguageName;
-        }
-        catch (CultureNotFoundException)
-        {
-            return null;
-        }
     }
 }

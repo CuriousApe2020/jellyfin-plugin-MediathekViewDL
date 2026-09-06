@@ -52,10 +52,24 @@ public static class LanguageCodes
 
         if (primary.Length == 2)
         {
+            // The plugin's own table answers first, because the runtime's does not always answer at
+            // all: on a host without full ICU data (an invariant-globalization deployment, a
+            // trimmed container image) CultureInfo stops resolving two-letter codes and returns
+            // nothing instead of throwing. That silently turned a plain German track ("de") into an
+            // undetermined one, which the original-version handling then treated as a track whose
+            // language nobody had managed to look up.
+            var fromTable = Iso639Languages.ToThreeLetter(primary);
+            if (fromTable is not null)
+            {
+                return NonLanguageCodes.Contains(fromTable) ? null : fromTable;
+            }
+
             try
             {
                 var threeLetterCode = new CultureInfo(primary).ThreeLetterISOLanguageName;
-                return string.IsNullOrWhiteSpace(threeLetterCode) || NonLanguageCodes.Contains(threeLetterCode)
+                return string.IsNullOrWhiteSpace(threeLetterCode)
+                    || NonLanguageCodes.Contains(threeLetterCode)
+                    || threeLetterCode.Equals("ivl", StringComparison.OrdinalIgnoreCase)
                     ? null
                     : threeLetterCode;
             }
