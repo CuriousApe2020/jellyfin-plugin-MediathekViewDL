@@ -232,8 +232,17 @@ public static class DtoConverter
     {
         if (Uri.TryCreate(uri, UriKind.Absolute, out var uriRes) && uriRes.Scheme == Uri.UriSchemeHttp)
         {
+            // UriBuilder carries the port over from the http URL - 80, whether written out or
+            // implied - and changing the scheme does not reset it, so the result came out as
+            // "https://host:80/...", where no server speaks TLS. Port 80 only ever meant "the http
+            // default", so it becomes the https default; any other port was chosen on purpose.
             var builder = new UriBuilder(uriRes) { Scheme = Uri.UriSchemeHttps };
-            return builder.ToString();
+            if (uriRes.Port == 80)
+            {
+                builder.Port = -1;
+            }
+
+            return builder.Uri.AbsoluteUri;
         }
 
         return uri;
