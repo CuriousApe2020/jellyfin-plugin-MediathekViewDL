@@ -23,13 +23,14 @@ public sealed class DownloadQueueManager : IDownloadQueueManager, IDisposable
 {
     private readonly ConcurrentDictionary<Guid, ActiveDownload> _activeDownloads = new();
     private readonly Channel<ActiveDownload> _queueChannel;
-    private readonly SemaphoreSlim _concurrencySemaphore = new(1, 1); // Limit to 1 concurrent download
+    private readonly object _semaphoreLock = new();
     private readonly IServiceScopeFactory _scopeFactory;
     private readonly ILogger<DownloadQueueManager> _logger;
     private readonly IConfigurationProvider _configurationProvider;
     private readonly CancellationTokenSource _shutdownCts = new();
     private readonly ConcurrentDictionary<Guid, Task> _runningDownloads = new();
     private readonly Task _queueProcessor;
+    private DynamicSemaphore? _semaphore;
     private bool _disposed;
 
     /// <summary>
@@ -46,8 +47,32 @@ public sealed class DownloadQueueManager : IDownloadQueueManager, IDisposable
         _scopeFactory = scopeFactory;
         _logger = logger;
         _configurationProvider = configurationProvider;
+        Plugin.ConfigurationSaved += OnConfigurationSaved;
+
         _queueChannel = Channel.CreateUnbounded<ActiveDownload>();
         _queueProcessor = Task.Run(ProcessQueueAsync);
+    }
+
+    /// <summary>
+    /// Gets the concurrency semaphore, creating it on first use so the configured
+    /// limit is read after the plugin configuration has been applied.
+    /// </summary>
+    /// <returns>The dynamic concurrency semaphore.</returns>
+    private DynamicSemaphore GetSemaphore()
+    {
+        lock (_semaphoreLock)
+        {
+            if (_semaphore is null)
+            {
+                var limit = GetParallelDownloadLimit();
+                _semaphore = new DynamicSemaphore(limit);
+                _logger.LogInformation(
+                    "Download queue initialized with a concurrency limit of {Limit} parallel download(s).",
+                    limit);
+            }
+
+            return _semaphore;
+        }
     }
 
     /// <inheritdoc />
@@ -175,12 +200,10 @@ public sealed class DownloadQueueManager : IDownloadQueueManager, IDisposable
     /// (bounded) for them to unwind before the primitives they use are torn down.
     /// </summary>
     /// <remarks>
-    /// The wait matters: previously this cancelled and then disposed <c>_shutdownCts</c> and
-    /// <c>_concurrencySemaphore</c> immediately, while a download - which can easily run for
-    /// minutes - was still holding the semaphore. Its <c>finally</c> then released an
-    /// already-disposed semaphore, throwing <see cref="ObjectDisposedException"/> on a
-    /// fire-and-forget task where nothing observed it. Cancelling first also actually stops those
-    /// downloads now, because their token sources are linked to <c>_shutdownCts</c>.
+    /// The wait matters: a download can easily run for minutes, and disposing <c>_shutdownCts</c>
+    /// while it is still running leaves it working against torn-down primitives on a
+    /// fire-and-forget task where nothing observes the failure. Cancelling first also actually
+    /// stops those downloads, because their token sources are linked to <c>_shutdownCts</c>.
     /// </remarks>
     public void Dispose()
     {
@@ -190,6 +213,7 @@ public sealed class DownloadQueueManager : IDownloadQueueManager, IDisposable
         }
 
         _disposed = true;
+        Plugin.ConfigurationSaved -= OnConfigurationSaved;
 
         try
         {
@@ -224,8 +248,68 @@ public sealed class DownloadQueueManager : IDownloadQueueManager, IDisposable
         _activeDownloads.Clear();
         _runningDownloads.Clear();
         _shutdownCts.Dispose();
-        _concurrencySemaphore.Dispose();
         GC.SuppressFinalize(this);
+    }
+
+    /// <summary>
+    /// Gets the limit of simultaneous downloads from the plugin configuration, clamped to the range 1..10.
+    /// </summary>
+    /// <returns>The configured download concurrency limit.</returns>
+    private int GetParallelDownloadLimit()
+    {
+        const int AbsoluteMaximum = 10;
+
+        var configured = _configurationProvider.ConfigurationOrNull?.Download.MaxParallelDownloads ?? 1;
+        var limit = Math.Clamp(configured, 1, AbsoluteMaximum);
+
+        if (limit != configured)
+        {
+            _logger.LogWarning(
+                "Configured MaxParallelDownloads value {Configured} is outside the supported range 1..{Maximum}. Using {Limit} instead.",
+                configured,
+                AbsoluteMaximum,
+                limit);
+        }
+
+        return limit;
+    }
+
+    /// <summary>
+    /// Handles plugin configuration updates by adjusting the concurrency limit without a restart.
+    /// </summary>
+    /// <param name="sender">The event sender.</param>
+    /// <param name="eventArgs">The event arguments.</param>
+    private void OnConfigurationSaved(object? sender, EventArgs eventArgs)
+    {
+        try
+        {
+            var newLimit = GetParallelDownloadLimit();
+            lock (_semaphoreLock)
+            {
+                if (_semaphore is null)
+                {
+                    // The semaphore is created lazily on first use and will pick up the
+                    // current configuration at that point.
+                    return;
+                }
+
+                var oldLimit = _semaphore.CurrentLimit;
+                if (oldLimit == newLimit)
+                {
+                    return;
+                }
+
+                _semaphore.SetLimit(newLimit);
+                _logger.LogInformation(
+                    "Adjusted the parallel download limit to {NewLimit} (previous limit: {OldLimit}).",
+                    newLimit,
+                    oldLimit);
+            }
+        }
+        catch (Exception ex)
+        {
+            _logger.LogError(ex, "Failed to apply the updated download concurrency limit.");
+        }
     }
 
     private async Task ProcessQueueAsync()
@@ -241,11 +325,11 @@ public sealed class DownloadQueueManager : IDownloadQueueManager, IDisposable
                         continue;
                     }
 
-                    await _concurrencySemaphore.WaitAsync(_shutdownCts.Token).ConfigureAwait(false);
+                    await GetSemaphore().WaitAsync(_shutdownCts.Token).ConfigureAwait(false);
 
                     if (download.Status == DownloadStatus.Cancelled)
                     {
-                        _concurrencySemaphore.Release();
+                        GetSemaphore().Release();
                         continue;
                     }
 
@@ -268,16 +352,7 @@ public sealed class DownloadQueueManager : IDownloadQueueManager, IDisposable
                             finally
                             {
                                 _runningDownloads.TryRemove(downloadId, out _);
-
-                                try
-                                {
-                                    _concurrencySemaphore.Release();
-                                }
-                                catch (ObjectDisposedException)
-                                {
-                                    // Shutdown won the race and already tore the semaphore down;
-                                    // there is no queue left for this slot to be handed to.
-                                }
+                                GetSemaphore().Release();
                             }
                         },
                         _shutdownCts.Token);
@@ -285,7 +360,7 @@ public sealed class DownloadQueueManager : IDownloadQueueManager, IDisposable
                     // A short download can reach its finally - and its TryRemove - before this
                     // line runs, which would strand the finished task in the dictionary forever.
                     // Pruning completed entries on every insert makes that race self-healing;
-                    // with a concurrency limit of 1 there is at most a handful to look at.
+                    // with at most ten parallel downloads there is only a handful to look at.
                     foreach (var finished in _runningDownloads.Where(kvp => kvp.Value.IsCompleted).ToList())
                     {
                         _runningDownloads.TryRemove(finished.Key, out _);
@@ -352,7 +427,11 @@ public sealed class DownloadQueueManager : IDownloadQueueManager, IDisposable
 
                 await BackfillUndefinedAudioLanguagesAsync(audioLanguageBackfill, download).ConfigureAwait(false);
 
-                if (_configurationProvider.ConfigurationOrNull?.Download.ScanLibraryAfterDownload == true && _activeDownloads.Values.All(d => d.Status != DownloadStatus.Queued))
+                // Only trigger a scan when no downloads are queued or still running.
+                if (_configurationProvider.ConfigurationOrNull?.Download.ScanLibraryAfterDownload == true
+                    && _activeDownloads.Values.All(d => d.Status != DownloadStatus.Queued
+                        && d.Status != DownloadStatus.Downloading
+                        && d.Status != DownloadStatus.Processing))
                 {
                     _logger.LogInformation("Triggering library scan (all downloads finished).");
                     libraryManager.QueueLibraryScan();

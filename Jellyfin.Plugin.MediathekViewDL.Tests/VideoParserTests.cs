@@ -1,8 +1,8 @@
 using Jellyfin.Plugin.MediathekViewDL.CuriousApe2020Fork.Configuration;
-using Xunit;
-using Moq;
-using Microsoft.Extensions.Logging;
 using Jellyfin.Plugin.MediathekViewDL.Services.Media;
+using Microsoft.Extensions.Logging;
+using Moq;
+using Xunit;
 
 namespace Jellyfin.Plugin.MediathekViewDL.Tests;
 

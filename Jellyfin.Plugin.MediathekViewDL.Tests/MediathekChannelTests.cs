@@ -1,6 +1,8 @@
 using Jellyfin.Plugin.MediathekViewDL.Channels;
 using Jellyfin.Plugin.MediathekViewDL.CuriousApe2020Fork.Configuration;
+using Jellyfin.Plugin.MediathekViewDL.Services.Library;
 using Jellyfin.Plugin.MediathekViewDL.Services.Subscriptions;
+using MediaBrowser.Controller.MediaEncoding;
 using Microsoft.Extensions.Logging;
 using Moq;
 using Xunit;
@@ -23,7 +25,9 @@ namespace Jellyfin.Plugin.MediathekViewDL.Tests
             _channel = new MediathekChannel(
                 _loggerMock.Object,
                 _configProviderMock.Object,
-                _subscriptionProcessorMock.Object);
+                _subscriptionProcessorMock.Object,
+                new Mock<IMediaEncoder>().Object,
+                new Mock<IUrlValidationService>().Object);
         }
 
         [Fact]

@@ -2,19 +2,25 @@ using System;
 using System.Collections.Concurrent;
 using System.Collections.Generic;
 using System.Linq;
+using System.Net.Http;
 using System.Security.Cryptography;
 using System.Text;
 using System.Threading;
 using System.Threading.Tasks;
 using Jellyfin.Plugin.MediathekViewDL.CuriousApe2020Fork.Configuration;
+using Jellyfin.Plugin.MediathekViewDL.Services.Library;
 using Jellyfin.Plugin.MediathekViewDL.Services.Media;
 using Jellyfin.Plugin.MediathekViewDL.Services.Subscriptions;
+using MediaBrowser.Common;
 using MediaBrowser.Controller.Channels;
+using MediaBrowser.Controller.MediaEncoding;
 using MediaBrowser.Controller.Providers;
 using MediaBrowser.Model.Channels;
+using MediaBrowser.Model.Dlna;
 using MediaBrowser.Model.Dto;
 using MediaBrowser.Model.Entities;
 using MediaBrowser.Model.MediaInfo;
+using Microsoft.Extensions.Caching.Memory;
 using Microsoft.Extensions.Logging;
 
 namespace Jellyfin.Plugin.MediathekViewDL.Channels;
@@ -23,25 +29,30 @@ namespace Jellyfin.Plugin.MediathekViewDL.Channels;
 /// Exposes the items of virtual subscriptions as a Jellyfin channel. Items are streamed on demand
 /// directly from the Mediathek URL without downloading files or creating STRMs.
 /// </summary>
-public class MediathekChannel : IChannel, IRequiresMediaInfoCallback
+public class MediathekChannel : IChannel, IRequiresMediaInfoCallback, IDisposable
 {
     private const string FolderPrefix = "vsub:";
     private const string ItemPrefix = "vitem:";
     private const int MaxCacheEntries = 512;
 
-    // The channel is a singleton, so the cache needs an entry lifetime and a hard cap to
-    // avoid unbounded growth and stale playback entries for removed subscriptions/items.
-    private static readonly TimeSpan CacheEntryLifetime = TimeSpan.FromMinutes(30);
+    // Setup caching Settings
+    private static readonly TimeSpan _cacheEntryLifetime = TimeSpan.FromMinutes(30);
+    private static readonly MemoryCacheEntryOptions _defaultCacheOptions = new MemoryCacheEntryOptions()
+        .SetAbsoluteExpiration(_cacheEntryLifetime)
+        .SetSize(1);
 
     private readonly ILogger<MediathekChannel> _logger;
     private readonly IConfigurationProvider _configurationProvider;
     private readonly ISubscriptionProcessor _subscriptionProcessor;
+    private readonly IMediaEncoder _mediaEncoder;
+    private readonly IUrlValidationService _urlValidationService;
 
     // Cache of channel item id -> the API result used to resolve the stream URL on playback.
-    private readonly ConcurrentDictionary<string, ApiResultCacheEntry> _itemCache = new(StringComparer.OrdinalIgnoreCase);
+    private readonly MemoryCache _memoryCache = new(new MemoryCacheOptions { SizeLimit = MaxCacheEntries });
 
     // The state (DataVersion) the cache was built from; a mismatch invalidates all entries.
     private string? _cacheStateKey;
+    private bool _disposed;
 
     /// <summary>
     /// Initializes a new instance of the <see cref="MediathekChannel"/> class.
@@ -49,14 +60,20 @@ public class MediathekChannel : IChannel, IRequiresMediaInfoCallback
     /// <param name="logger">The logger.</param>
     /// <param name="configurationProvider">The configuration provider.</param>
     /// <param name="subscriptionProcessor">The subscription processor.</param>
+    /// <param name="mediaEncoder">Jellyfin's media encoder.</param>
+    /// <param name="urlValidationService">The stream URL validation service.</param>
     public MediathekChannel(
         ILogger<MediathekChannel> logger,
         IConfigurationProvider configurationProvider,
-        ISubscriptionProcessor subscriptionProcessor)
+        ISubscriptionProcessor subscriptionProcessor,
+        IMediaEncoder mediaEncoder,
+        IUrlValidationService urlValidationService)
     {
         _logger = logger;
         _configurationProvider = configurationProvider;
         _subscriptionProcessor = subscriptionProcessor;
+        _mediaEncoder = mediaEncoder;
+        _urlValidationService = urlValidationService;
     }
 
     /// <inheritdoc />
@@ -127,11 +144,11 @@ public class MediathekChannel : IChannel, IRequiresMediaInfoCallback
     {
         return new InternalChannelFeatures
         {
-            MediaTypes = new List<ChannelMediaType> { ChannelMediaType.Video },
-            ContentTypes = new List<ChannelMediaContentType> { ChannelMediaContentType.Clip, ChannelMediaContentType.Episode },
-            DefaultSortFields = new List<ChannelItemSortField> { ChannelItemSortField.PremiereDate, ChannelItemSortField.Name },
+            MediaTypes = [ChannelMediaType.Video],
+            ContentTypes = [ChannelMediaContentType.Clip, ChannelMediaContentType.Episode],
+            DefaultSortFields = [ChannelItemSortField.PremiereDate, ChannelItemSortField.Name],
             SupportsSortOrderToggle = true,
-            SupportsContentDownloading = false,
+            SupportsContentDownloading = false
         };
     }
 
@@ -147,7 +164,7 @@ public class MediathekChannel : IChannel, IRequiresMediaInfoCallback
         InvalidateStaleCache();
 
         var virtualSubscriptions = config.Subscriptions
-            .Where(s => s.IsEnabled && s.IsVirtual)
+            .Where(s => s is { IsEnabled: true, IsVirtual: true })
             .ToList();
 
         if (string.IsNullOrEmpty(query.FolderId))
@@ -173,7 +190,7 @@ public class MediathekChannel : IChannel, IRequiresMediaInfoCallback
     /// <inheritdoc />
     public async Task<IEnumerable<MediaSourceInfo>> GetChannelItemMediaInfo(string id, CancellationToken cancellationToken)
     {
-        if (!_itemCache.TryGetValue(id, out var entry) || IsExpired(entry))
+        if (!TryGetCache(id, out var entry))
         {
             _logger.LogWarning("No (longer) cached item found for channel item '{Id}'.", id);
             return [];
@@ -198,8 +215,31 @@ public class MediathekChannel : IChannel, IRequiresMediaInfoCallback
             SupportsDirectStream = true,
             SupportsDirectPlay = true,
         };
+        using var probeCancellation = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+        probeCancellation.CancelAfter(TimeSpan.FromSeconds(4));
+        try
+        {
+            if (await _urlValidationService.ValidateUrlAsync(url, probeCancellation.Token).ConfigureAwait(false))
+            {
+                var info = await _mediaEncoder.GetMediaInfo(
+                    new MediaInfoRequest
+                    {
+                        MediaSource = mediaSource,
+                        MediaType = DlnaProfileType.Video,
+                    },
+                    probeCancellation.Token).ConfigureAwait(false);
+                mediaSource.Container = info.Container;
+                mediaSource.Bitrate = info.Bitrate;
+                mediaSource.MediaStreams = info.MediaStreams;
+            }
+        }
+        catch (Exception ex) when (ex is FfmpegException or HttpRequestException or ArgumentException or InvalidOperationException
+            || (ex is OperationCanceledException && !cancellationToken.IsCancellationRequested))
+        {
+            _logger.LogDebug("Could not detect playback formats for Mediathek item '{Id}'.", id);
+        }
 
-        return new List<MediaSourceInfo> { mediaSource };
+        return [mediaSource];
     }
 
     private ChannelItemResult BuildFolderListing(IReadOnlyCollection<Subscription> virtualSubscriptions)
@@ -211,7 +251,7 @@ public class MediathekChannel : IChannel, IRequiresMediaInfoCallback
             Type = ChannelItemType.Folder,
             FolderType = ChannelFolderType.Container,
             MediaType = ChannelMediaType.Video,
-            DateCreated = subscription.LastDownloadedTimestamp,
+            DateCreated = subscription.LastDownloadedTimestamp
         }).ToList();
 
         return new ChannelItemResult
@@ -228,7 +268,7 @@ public class MediathekChannel : IChannel, IRequiresMediaInfoCallback
         await foreach (var (item, videoInfo) in _subscriptionProcessor.GetChannelItemsAsync(subscription, cancellationToken).ConfigureAwait(false))
         {
             var itemId = ItemPrefix + subscription.Id.ToString("N", System.Globalization.CultureInfo.InvariantCulture) + "-" + item.Id;
-            _itemCache[itemId] = new ApiResultCacheEntry(subscription, item, DateTimeOffset.UtcNow);
+            _memoryCache.Set(itemId, new ApiResultCacheEntry(subscription, item, DateTimeOffset.UtcNow), _defaultCacheOptions);
 
             var isEpisode = videoInfo.IsShow;
             var channelItem = new ChannelItemInfo
@@ -249,7 +289,7 @@ public class MediathekChannel : IChannel, IRequiresMediaInfoCallback
 
             if (!string.IsNullOrWhiteSpace(item.Channel))
             {
-                channelItem.Studios = new List<string> { item.Channel };
+                channelItem.Studios = [item.Channel];
             }
 
             if (!string.IsNullOrWhiteSpace(item.Topic))
@@ -277,35 +317,17 @@ public class MediathekChannel : IChannel, IRequiresMediaInfoCallback
         var stateKey = DataVersion;
         if (_cacheStateKey != stateKey)
         {
-            _itemCache.Clear();
+            _memoryCache.Clear();
             _cacheStateKey = stateKey;
             return;
         }
-
-        if (_itemCache.IsEmpty)
-        {
-            return;
-        }
-
-        var now = DateTimeOffset.UtcNow;
-        foreach (var (key, entry) in _itemCache)
-        {
-            if (IsExpired(entry, now))
-            {
-                _itemCache.TryRemove(key, out _);
-            }
-        }
-
-        if (_itemCache.Count > MaxCacheEntries)
-        {
-            _logger.LogDebug("Channel item cache exceeded {MaxCacheEntries} entries; clearing.", MaxCacheEntries);
-            _itemCache.Clear();
-        }
     }
 
-    private bool IsExpired(in ApiResultCacheEntry entry) => IsExpired(entry, DateTimeOffset.UtcNow);
-
-    private static bool IsExpired(in ApiResultCacheEntry entry, DateTimeOffset now) => now - entry.CachedAt > CacheEntryLifetime;
+    private bool TryGetCache(string id, out ApiResultCacheEntry entry)
+    {
+        // Die generische Extension-Method TryGetValue<T> wandelt den Wert automatisch um
+        return _memoryCache.TryGetValue(id, out entry);
+    }
 
     /// <summary>
     /// Creates a stable <see cref="Guid"/> from an arbitrary string.
@@ -322,5 +344,33 @@ public class MediathekChannel : IChannel, IRequiresMediaInfoCallback
         return new Guid(hash.AsSpan(0, 16));
     }
 
-    private readonly record struct ApiResultCacheEntry(Subscription Subscription, Api.Models.ResultItemDto Item, DateTimeOffset CachedAt);
+    /// <inheritdoc />
+    public void Dispose()
+    {
+        // CA1063 & CA1816: Ruft Dispose(true) und anschließend GC.SuppressFinalize auf
+        Dispose(disposing: true);
+        GC.SuppressFinalize(this);
+    }
+
+    /// <summary>
+    /// Performs application-defined tasks associated with freeing, releasing, or resetting unmanaged resources.
+    /// </summary>
+    /// <param name="disposing">Should Dispose.</param>
+    protected virtual void Dispose(bool disposing)
+    {
+        if (_disposed)
+        {
+            return;
+        }
+
+        if (disposing)
+        {
+            // Verwaltete Ressourcen freigeben
+            _memoryCache.Dispose();
+        }
+
+        _disposed = true;
+    }
+
+    private readonly record struct ApiResultCacheEntry(Subscription Subscription, MediathekView.Api.Models.ResultItemDto Item, DateTimeOffset CachedAt);
 }

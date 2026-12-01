@@ -18,7 +18,7 @@ public class LocalMediaScanner : ILocalMediaScanner
     private readonly ILanguageDetectionService _languageDetectionService;
 
     // Supported video extensions
-    private readonly string[] _videoExtensions = { ".mkv", ".mp4", ".avi", ".mov", ".wmv", ".m4v", ".strm", ".mka", ".webm" };
+    private readonly string[] _videoExtensions = [".mkv", ".mp4", ".avi", ".mov", ".wmv", ".m4v", ".strm", ".mka", ".webm"];
 
     // Extensions we write secondary audio tracks to. These sit *next to* a video file rather than
     // being an episode's own video, so they contribute their language to an episode without being
@@ -26,10 +26,10 @@ public class LocalMediaScanner : ILocalMediaScanner
     private readonly string[] _sidecarAudioExtensions = { ".mka" };
 
     // Supported subtitle extensions
-    private readonly string[] _subtitleExtensions = { ".vtt", ".ttml", ".srt" };
+    private readonly string[] _subtitleExtensions = [".vtt", ".ttml", ".srt"];
 
     // Supported info extensions
-    private readonly string[] _infoExtensions = { ".txt", ".nfo" };
+    private readonly string[] _infoExtensions = [".txt", ".nfo"];
 
     // Walking a library tree is the expensive part of duplicate detection, and the same tree gets
     // walked repeatedly: in one real run /media/Serien (21440 files) was scanned three times and

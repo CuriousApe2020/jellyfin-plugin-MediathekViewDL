@@ -5,13 +5,11 @@ using System.IO;
 using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
-using Jellyfin.Plugin.MediathekViewDL.Api.External;
 using Jellyfin.Plugin.MediathekViewDL.Api.Models;
 using Jellyfin.Plugin.MediathekViewDL.Api.Models.Enums;
 using Jellyfin.Plugin.MediathekViewDL.CuriousApe2020Fork.Configuration;
 using Jellyfin.Plugin.MediathekViewDL.CuriousApe2020Fork.Configuration.SubscriptionSettings;
 using Jellyfin.Plugin.MediathekViewDL.Data;
-using Jellyfin.Plugin.MediathekViewDL.Exceptions.ExternalApi;
 using Jellyfin.Plugin.MediathekViewDL.Services.Downloading.Clients;
 using Jellyfin.Plugin.MediathekViewDL.Services.Downloading.Models;
 using Jellyfin.Plugin.MediathekViewDL.Services.Downloading.Queue;
@@ -19,6 +17,10 @@ using Jellyfin.Plugin.MediathekViewDL.Services.Media;
 using Jellyfin.Plugin.MediathekViewDL.Services.Metadata;
 using Jellyfin.Plugin.MediathekViewDL.Services.Subscriptions;
 using MediaBrowser.Common.Api;
+using MediathekView.Api.Exceptions;
+using MediathekView.Api.External;
+using MediathekView.Api.Models;
+using MediathekView.Api.Models.Enums;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.Extensions.Logging;
@@ -38,6 +40,7 @@ public class DownloadsController : ControllerBase
     private readonly IConfigurationProvider _configurationProvider;
     private readonly IVideoParser _videoParser;
     private readonly IFileNameBuilderService _fileNameBuilder;
+    private readonly IVideoQualitySelector _qualitySelector;
     private readonly ILogger<DownloadsController> _logger;
     private readonly IOriginalVersionLanguageResolver _originalVersionLanguageResolver;
     private readonly IMediathekViewApiClient _apiClient;
@@ -50,6 +53,7 @@ public class DownloadsController : ControllerBase
     /// <param name="configurationProvider">The configuration provider.</param>
     /// <param name="videoParser">The video parser.</param>
     /// <param name="fileNameBuilder">The file name builder service.</param>
+    /// <param name="qualitySelector">The video quality selector.</param>
     /// <param name="logger">The logger.</param>
     /// <param name="originalVersionLanguageResolver">Resolves the correct original-version language code from the relevant broadcaster's own API.</param>
     /// <param name="apiClient">The MediathekView API client, used to look up sibling audio-variant results.</param>
@@ -59,6 +63,7 @@ public class DownloadsController : ControllerBase
         IConfigurationProvider configurationProvider,
         IVideoParser videoParser,
         IFileNameBuilderService fileNameBuilder,
+        IVideoQualitySelector qualitySelector,
         ILogger<DownloadsController> logger,
         IOriginalVersionLanguageResolver originalVersionLanguageResolver,
         IMediathekViewApiClient apiClient)
@@ -68,9 +73,25 @@ public class DownloadsController : ControllerBase
         _configurationProvider = configurationProvider;
         _videoParser = videoParser;
         _fileNameBuilder = fileNameBuilder;
+        _qualitySelector = qualitySelector;
         _logger = logger;
         _originalVersionLanguageResolver = originalVersionLanguageResolver;
         _apiClient = apiClient;
+    }
+
+    /// <summary>
+    /// Selects the best matching video URL for a manual download using the globally configured default quality settings.
+    /// </summary>
+    /// <param name="item">The item to select a video URL for.</param>
+    /// <param name="cancellationToken">The cancellation token.</param>
+    /// <returns>The best matching video URL, or null if none matches.</returns>
+    private async Task<string?> SelectVideoUrlAsync(ResultItemDto item, CancellationToken cancellationToken)
+    {
+        var settings = _configurationProvider.ConfigurationOrNull?.SubscriptionDefaults.DownloadSettings ?? new BaseDownloadSettings();
+        var candidates = await _qualitySelector
+            .GetOrderedCandidatesAsync(item.VideoUrls, settings, cancellationToken)
+            .ConfigureAwait(false);
+        return candidates.Count > 0 ? candidates[0].Url : null;
     }
 
     /// <summary>
@@ -227,9 +248,10 @@ public class DownloadsController : ControllerBase
     /// Triggers a download for a single item.
     /// </summary>
     /// <param name="item">The item to download.</param>
+    /// <param name="cancellationToken">The cancellation token.</param>
     /// <returns>An OK result.</returns>
     [HttpPost]
-    public async Task<IActionResult> Download([FromBody] ResultItemDto? item)
+    public async Task<IActionResult> Download([FromBody] ResultItemDto? item, CancellationToken cancellationToken)
     {
         if (Plugin.Instance?.InitializationException is not null)
         {
@@ -243,7 +265,11 @@ public class DownloadsController : ControllerBase
             return StatusCode(500, new ApiErrorDto(ApiErrorId.ConfigurationNotAvailable, "Plugin-Konfiguration ist nicht verfügbar."));
         }
 
-        var videoUrl = item?.GetVideoByQuality()?.Url;
+        string? videoUrl = null;
+        if (item is not null)
+        {
+            videoUrl = await SelectVideoUrlAsync(item, cancellationToken).ConfigureAwait(false);
+        }
 
         if (item == null || string.IsNullOrWhiteSpace(videoUrl))
         {
@@ -303,9 +329,10 @@ public class DownloadsController : ControllerBase
     /// Triggers an advanced download for a single item with custom options.
     /// </summary>
     /// <param name="options">The advanced download options.</param>
+    /// <param name="cancellationToken">The cancellation token.</param>
     /// <returns>An OK result.</returns>
     [HttpPost("Advanced")]
-    public async Task<IActionResult> AdvancedDownload([FromBody] AdvancedDownloadOptions? options)
+    public async Task<IActionResult> AdvancedDownload([FromBody] AdvancedDownloadOptions? options, CancellationToken cancellationToken)
     {
         if (Plugin.Instance?.InitializationException is not null)
         {
@@ -325,7 +352,7 @@ public class DownloadsController : ControllerBase
         }
 
         var item = options.Item;
-        var videoUrl = item.GetVideoByQuality()?.Url;
+        var videoUrl = await SelectVideoUrlAsync(item, cancellationToken).ConfigureAwait(false);
 
         if (string.IsNullOrWhiteSpace(videoUrl))
         {

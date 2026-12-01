@@ -2,8 +2,9 @@ using System;
 using System.Collections.Generic;
 using System.Linq;
 using Jellyfin.Plugin.MediathekViewDL.Api.Models;
-using Jellyfin.Plugin.MediathekViewDL.Api.Models.ResourceItem;
 using Jellyfin.Plugin.MediathekViewDL.Services.Media;
+using MediathekView.Api.Models;
+using MediathekView.Api.Models.ResourceItem;
 using Xunit;
 
 namespace Jellyfin.Plugin.MediathekViewDL.Tests;

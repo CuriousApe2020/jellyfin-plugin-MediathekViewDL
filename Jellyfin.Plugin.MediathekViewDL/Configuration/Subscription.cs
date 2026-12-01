@@ -1,9 +1,9 @@
 using System;
 using System.Diagnostics;
 using System.Xml.Serialization;
-using Jellyfin.Plugin.MediathekViewDL.Api.External.Models;
-using Jellyfin.Plugin.MediathekViewDL.Api.Models;
 using Jellyfin.Plugin.MediathekViewDL.CuriousApe2020Fork.Configuration.SubscriptionSettings;
+using MediathekView.Api.External.Models;
+using MediathekView.Api.Models;
 
 namespace Jellyfin.Plugin.MediathekViewDL.CuriousApe2020Fork.Configuration;
 

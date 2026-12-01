@@ -4,10 +4,6 @@ using System.Collections.ObjectModel;
 using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
-using Jellyfin.Plugin.MediathekViewDL.Api.Converters;
-using Jellyfin.Plugin.MediathekViewDL.Api.External;
-using Jellyfin.Plugin.MediathekViewDL.Api.External.Models;
-using Jellyfin.Plugin.MediathekViewDL.Api.Models;
 using Jellyfin.Plugin.MediathekViewDL.CuriousApe2020Fork.Configuration;
 using Jellyfin.Plugin.MediathekViewDL.CuriousApe2020Fork.Configuration.Groups;
 using Jellyfin.Plugin.MediathekViewDL.CuriousApe2020Fork.Configuration.SubscriptionSettings;
@@ -18,6 +14,12 @@ using Jellyfin.Plugin.MediathekViewDL.Services.Downloading.Queue;
 using Jellyfin.Plugin.MediathekViewDL.Services.Library;
 using Jellyfin.Plugin.MediathekViewDL.Services.Media;
 using Jellyfin.Plugin.MediathekViewDL.Services.Subscriptions;
+using MediathekView.Api;
+using MediathekView.Api.Converters;
+using MediathekView.Api.Exceptions;
+using MediathekView.Api.External;
+using MediathekView.Api.External.Models;
+using MediathekView.Api.Models;
 using Microsoft.Extensions.Logging;
 using Moq;
 using Xunit;
@@ -31,13 +33,13 @@ namespace Jellyfin.Plugin.MediathekViewDL.Tests
         private readonly Mock<IVideoParser> _videoParserMock;
         private readonly Mock<ILocalMediaScanner> _localMediaScannerMock;
         private readonly Mock<IFileNameBuilderService> _fileNameBuilderServiceMock;
-        private readonly Mock<IStrmValidationService> _strmValidationServiceMock;
         private readonly Mock<IFFmpegService> _ffmpegServiceMock;
         private readonly Mock<IDownloadHistoryRepository> _downloadHistoryRepositoryMock;
         private readonly Mock<IConfigurationProvider> _configurationProviderMock;
         private readonly Mock<IDownloadQueueManager> _downloadQueueManagerMock;
         private readonly Mock<IOriginalVersionLanguageResolver> _originalVersionLanguageResolverMock;
         private readonly Mock<IUndefinedAudioLanguageBackfill> _undefinedAudioLanguageBackfillMock;
+        private readonly IVideoQualitySelector _qualitySelector;
         private readonly SubscriptionProcessor _processor;
 
         public SubscriptionProcessorTests()
@@ -47,7 +49,6 @@ namespace Jellyfin.Plugin.MediathekViewDL.Tests
             _videoParserMock = new Mock<IVideoParser>();
             _localMediaScannerMock = new Mock<ILocalMediaScanner>();
             _fileNameBuilderServiceMock = new Mock<IFileNameBuilderService>();
-            _strmValidationServiceMock = new Mock<IStrmValidationService>();
             _ffmpegServiceMock = new Mock<IFFmpegService>();
             _downloadHistoryRepositoryMock = new Mock<IDownloadHistoryRepository>();
             _configurationProviderMock = new Mock<IConfigurationProvider>();
@@ -55,11 +56,7 @@ namespace Jellyfin.Plugin.MediathekViewDL.Tests
             _originalVersionLanguageResolverMock = new Mock<IOriginalVersionLanguageResolver>();
             _undefinedAudioLanguageBackfillMock = new Mock<IUndefinedAudioLanguageBackfill>();
 
-            // Default setup: Validation always succeeds
-            _strmValidationServiceMock
-                .Setup(x => x.ValidateUrlAsync(It.IsAny<string>(), It.IsAny<CancellationToken>()))
-                .ReturnsAsync(true);
-
+            // Default setup: Probing returns null (resolution unknown, fallback estimate used)
             _configurationProviderMock
                 .Setup(x => x.Configuration)
                 .Returns(new PluginConfiguration());
@@ -69,20 +66,29 @@ namespace Jellyfin.Plugin.MediathekViewDL.Tests
                 .Setup(x => x.TryGetOriginalVersionLanguageAsync(It.IsAny<string?>(), It.IsAny<CancellationToken>()))
                 .ReturnsAsync((string?)null);
 
+            _qualitySelector = CreateQualitySelector(_ffmpegServiceMock);
+
             _processor = new SubscriptionProcessor(
                 _loggerMock.Object,
                 _apiClientMock.Object,
                 _videoParserMock.Object,
                 _localMediaScannerMock.Object,
                 _fileNameBuilderServiceMock.Object,
-                _strmValidationServiceMock.Object,
                 _ffmpegServiceMock.Object,
                 _downloadHistoryRepositoryMock.Object,
                 _configurationProviderMock.Object,
                 _downloadQueueManagerMock.Object,
                 _originalVersionLanguageResolverMock.Object,
-                _undefinedAudioLanguageBackfillMock.Object
+                _undefinedAudioLanguageBackfillMock.Object,
+                _qualitySelector
             );
+        }
+
+        private static VideoQualitySelector CreateQualitySelector(Mock<IFFmpegService> ffmpegServiceMock)
+        {
+            return new VideoQualitySelector(
+                new Mock<ILogger<VideoQualitySelector>>().Object,
+                ffmpegServiceMock.Object);
         }
 
         [Fact]
@@ -750,7 +756,7 @@ namespace Jellyfin.Plugin.MediathekViewDL.Tests
             var subscription = new Subscription
             {
                 Name = "TestSub",
-                Download = new DownloadSettings { EnhancedDuplicateDetection = true }
+                Download = new DownloadSettings { EnhancedDuplicateDetection = true, SkipVideoQualityProbing = false }
             };
             var item = new ResultItem { Id = "456", Title = "ExistingTitle" };
 
@@ -1568,13 +1574,13 @@ namespace Jellyfin.Plugin.MediathekViewDL.Tests
         }
 
         [Fact]
-        public async Task GetJobsForSubscriptionAsync_ShouldFallback_ToNextQuality_WhenPrimaryFails()
+        public async Task GetJobsForSubscriptionAsync_ShouldExcludeUnprobeableStream_AndUseNextQuality_WhenStrictResolution()
         {
             // Arrange
             var subscription = new Subscription
             {
                 Name = "TestSub",
-                Download = new DownloadSettings { QualityCheckWithUrl = true }
+                Download = new DownloadSettings { StrictResolution = true, SkipVideoQualityProbing = false }
             };
             var item = new ResultItem
             {
@@ -1600,13 +1606,118 @@ namespace Jellyfin.Plugin.MediathekViewDL.Tests
             _fileNameBuilderServiceMock
                 .Setup(x => x.GenerateDownloadPaths(It.IsAny<VideoInfo>(), It.IsAny<Subscription>(), It.IsAny<DownloadContext>(), It.IsAny<FileType?>()))
                 .Returns(new DownloadPaths { DirectoryPath = "/tmp", MainFilePath = "/tmp/v.mp4" });
-            _strmValidationServiceMock
-                .Setup(x => x.ValidateUrlAsync("http://hd.mp4", It.IsAny<CancellationToken>()))
-                .ReturnsAsync(false); // Fail
 
-            _strmValidationServiceMock
-                .Setup(x => x.ValidateUrlAsync("http://sd.mp4", It.IsAny<CancellationToken>()))
-                .ReturnsAsync(true); // Success
+            // Probing: HD fails (invalid/unmeasurable), SD=720p, Low=480p
+            _ffmpegServiceMock
+                .Setup(x => x.GetMediaInfoAsync("http://hd.mp4", It.IsAny<CancellationToken>()))
+                .ReturnsAsync((LocalMediaInfo?)null);
+            _ffmpegServiceMock
+                .Setup(x => x.GetMediaInfoAsync("http://sd.mp4", It.IsAny<CancellationToken>()))
+                .ReturnsAsync(new LocalMediaInfo { FilePath = "http://sd.mp4", Height = 720 });
+            _ffmpegServiceMock
+                .Setup(x => x.GetMediaInfoAsync("http://low.mp4", It.IsAny<CancellationToken>()))
+                .ReturnsAsync(new LocalMediaInfo { FilePath = "http://low.mp4", Height = 480 });
+
+            // Act
+            var jobs = await _processor.GetJobsForSubscriptionAsync(subscription, false, CancellationToken.None);
+
+            // Assert
+            // The unprobeable HD stream is excluded by StrictResolution; the next best (SD) is used.
+            Assert.Single(jobs);
+            Assert.Equal("http://sd.mp4", jobs[0].DownloadItems.First().SourceUrl);
+            _ffmpegServiceMock.Verify(x => x.GetMediaInfoAsync("http://low.mp4", It.IsAny<CancellationToken>()), Times.Once);
+        }
+
+        [Fact]
+        public async Task GetJobsForSubscriptionAsync_ShouldKeepHighestStream_ViaEstimate_WhenProbeFails_AndNotStrict()
+        {
+            // Arrange
+            var subscription = new Subscription { Name = "TestSub" };
+            var item = new ResultItem
+            {
+                Id = "123",
+                UrlVideoHd = "http://hd.mp4",
+                UrlVideo = "http://sd.mp4"
+            };
+
+            var resultChannels = new ResultChannels
+            {
+                Results = new Collection<ResultItem> { item },
+                QueryInfo = new QueryInfo { TotalResults = 1 }
+            };
+
+            _apiClientMock.Setup(x => x.SearchAsync(It.IsAny<ApiQueryDto>(), It.IsAny<CancellationToken>()))
+                .ReturnsAsync(resultChannels.ToDto(new ApiQueryDto(), false));
+
+            var videoInfo = new VideoInfo { Title = "Test", Language = "deu" };
+            _videoParserMock.Setup(x => x.ParseVideoInfo(It.IsAny<string>(), It.IsAny<string>()))
+                .Returns(videoInfo);
+
+            _fileNameBuilderServiceMock
+                .Setup(x => x.GenerateDownloadPaths(It.IsAny<VideoInfo>(), It.IsAny<Subscription>(), It.IsAny<DownloadContext>(), It.IsAny<FileType?>()))
+                .Returns(new DownloadPaths { DirectoryPath = "/tmp", MainFilePath = "/tmp/v.mp4" });
+
+            // Probing fails for every stream (resolution unknown)
+            _ffmpegServiceMock
+                .Setup(x => x.GetMediaInfoAsync(It.IsAny<string>(), It.IsAny<CancellationToken>()))
+                .ReturnsAsync((LocalMediaInfo?)null);
+
+            // Act
+            var jobs = await _processor.GetJobsForSubscriptionAsync(subscription, false, CancellationToken.None);
+
+            // Assert
+            // Without StrictResolution the quality index estimate keeps the highest stream first.
+            Assert.Single(jobs);
+            Assert.Equal("http://hd.mp4", jobs[0].DownloadItems.First().SourceUrl);
+        }
+
+        [Fact]
+        public async Task GetJobsForSubscriptionAsync_ShouldRespectMaxHeight_WhenRangeConfigured()
+        {
+            // Arrange
+            var subscription = new Subscription
+            {
+                Name = "TestSub",
+                Download = new DownloadSettings { MaxHeight = 720, SkipVideoQualityProbing = false }
+            };
+            var item = new ResultItem
+            {
+                Id = "123",
+                UrlVideoHd = "http://hd.mp4",
+                UrlVideo = "http://sd.mp4",
+                UrlVideoLow = "http://low.mp4"
+            };
+
+            var resultChannels = new ResultChannels
+            {
+                Results = new Collection<ResultItem> { item },
+                QueryInfo = new QueryInfo { TotalResults = 1 }
+            };
+
+            _apiClientMock.Setup(x => x.SearchAsync(It.IsAny<ApiQueryDto>(), It.IsAny<CancellationToken>()))
+                .ReturnsAsync(resultChannels.ToDto(new ApiQueryDto(), false));
+
+            var videoInfo = new VideoInfo { Title = "Test", Language = "deu" };
+            _videoParserMock.Setup(x => x.ParseVideoInfo(It.IsAny<string>(), It.IsAny<string>()))
+                .Returns(videoInfo);
+
+            _fileNameBuilderServiceMock
+                .Setup(x => x.GenerateDownloadPaths(It.IsAny<VideoInfo>(), It.IsAny<Subscription>(), It.IsAny<DownloadContext>(), It.IsAny<FileType?>()))
+                .Returns(new DownloadPaths { DirectoryPath = "/tmp", MainFilePath = "/tmp/v.mp4" });
+
+            // Proberesulte: HD=1080p (excluded), SD=720p (matches), Low=480p (matches, lower rank)
+            _ffmpegServiceMock
+                .Setup(x => x.GetMediaInfoAsync(It.IsAny<string>(), It.IsAny<CancellationToken>()))
+                .Returns((string url, CancellationToken _) =>
+                {
+                    var height = url switch
+                    {
+                        "http://hd.mp4" => 1080,
+                        "http://sd.mp4" => 720,
+                        _ => 480
+                    };
+                    return Task.FromResult<LocalMediaInfo?>(new LocalMediaInfo { FilePath = url, Height = height });
+                });
 
             // Act
             var jobs = await _processor.GetJobsForSubscriptionAsync(subscription, false, CancellationToken.None);
@@ -1616,25 +1727,20 @@ namespace Jellyfin.Plugin.MediathekViewDL.Tests
             var job = jobs[0];
             Assert.Equal("http://sd.mp4", job.DownloadItems.First().SourceUrl);
 
-            // Verify HD was checked first
-            _strmValidationServiceMock.Verify(x => x.ValidateUrlAsync("http://hd.mp4", It.IsAny<CancellationToken>()), Times.Once);
-            _strmValidationServiceMock.Verify(x => x.ValidateUrlAsync("http://sd.mp4", It.IsAny<CancellationToken>()), Times.Once);
-            _strmValidationServiceMock.Verify(x => x.ValidateUrlAsync("http://low.mp4", It.IsAny<CancellationToken>()), Times.Never);
-
-            // The item still carries the other known quality URLs as execution-time fallbacks, in
+            // The item still carries the other matching quality as an execution-time fallback, in
             // case the chosen "http://sd.mp4" has since expired by the time the queue gets to it
             // (see DownloadItem.FallbackSourceUrls).
             Assert.Contains("http://low.mp4", job.DownloadItems.First().FallbackSourceUrls!);
         }
 
         [Fact]
-        public async Task GetJobsForSubscriptionAsync_ShouldSkip_WhenAllQualitiesFail()
+        public async Task GetJobsForSubscriptionAsync_ShouldSkip_WhenNoStreamMatchesRange()
         {
             // Arrange
             var subscription = new Subscription
             {
                 Name = "TestSub",
-                Download = new DownloadSettings { QualityCheckWithUrl = true }
+                Download = new DownloadSettings { MaxHeight = 360, SkipVideoQualityProbing = false }
             };
             var item = new ResultItem
             {
@@ -1660,10 +1766,54 @@ namespace Jellyfin.Plugin.MediathekViewDL.Tests
                 .Setup(x => x.GenerateDownloadPaths(It.IsAny<VideoInfo>(), It.IsAny<Subscription>(), It.IsAny<DownloadContext>(), It.IsAny<FileType?>()))
                 .Returns(new DownloadPaths { DirectoryPath = "/tmp", MainFilePath = "/tmp/v.mp4" });
 
-            // Fail all
-            _strmValidationServiceMock
-                .Setup(x => x.ValidateUrlAsync(It.IsAny<string>(), It.IsAny<CancellationToken>()))
-                .ReturnsAsync(false);
+            _ffmpegServiceMock
+                .Setup(x => x.GetMediaInfoAsync(It.IsAny<string>(), It.IsAny<CancellationToken>()))
+                .Returns((string url, CancellationToken _) => Task.FromResult<LocalMediaInfo?>(new LocalMediaInfo { FilePath = url, Height = 720 }));
+
+            // Act
+            var jobs = await _processor.GetJobsForSubscriptionAsync(subscription, false, CancellationToken.None);
+
+            // Assert
+            Assert.Empty(jobs);
+        }
+
+        [Fact]
+        public async Task GetJobsForSubscriptionAsync_ShouldSkip_WhenAllStreamsAreUnprobeable_AndStrictResolution()
+        {
+            // Arrange
+            var subscription = new Subscription
+            {
+                Name = "TestSub",
+                Download = new DownloadSettings { StrictResolution = true, SkipVideoQualityProbing = false }
+            };
+            var item = new ResultItem
+            {
+                Id = "123",
+                UrlVideoHd = "http://hd.mp4",
+                UrlVideo = "http://sd.mp4"
+            };
+
+            var resultChannels = new ResultChannels
+            {
+                Results = new Collection<ResultItem> { item },
+                QueryInfo = new QueryInfo { TotalResults = 1 }
+            };
+
+            _apiClientMock.Setup(x => x.SearchAsync(It.IsAny<ApiQueryDto>(), It.IsAny<CancellationToken>()))
+                .ReturnsAsync(resultChannels.ToDto(new ApiQueryDto(), false));
+
+            var videoInfo = new VideoInfo { Title = "Test", Language = "deu" };
+            _videoParserMock.Setup(x => x.ParseVideoInfo(It.IsAny<string>(), It.IsAny<string>()))
+                .Returns(videoInfo);
+
+            _fileNameBuilderServiceMock
+                .Setup(x => x.GenerateDownloadPaths(It.IsAny<VideoInfo>(), It.IsAny<Subscription>(), It.IsAny<DownloadContext>(), It.IsAny<FileType?>()))
+                .Returns(new DownloadPaths { DirectoryPath = "/tmp", MainFilePath = "/tmp/v.mp4" });
+
+            // Fail all probes (URLs invalid or resolution unmeasurable)
+            _ffmpegServiceMock
+                .Setup(x => x.GetMediaInfoAsync(It.IsAny<string>(), It.IsAny<CancellationToken>()))
+                .ReturnsAsync((LocalMediaInfo?)null);
 
             // Act
             var jobs = await _processor.GetJobsForSubscriptionAsync(subscription, false, CancellationToken.None);

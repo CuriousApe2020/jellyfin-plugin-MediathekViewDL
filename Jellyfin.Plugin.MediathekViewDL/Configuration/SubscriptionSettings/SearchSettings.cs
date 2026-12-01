@@ -1,6 +1,6 @@
 using System.Collections.ObjectModel;
 using System.Xml.Serialization;
-using Jellyfin.Plugin.MediathekViewDL.Api.Models;
+using MediathekView.Api.Models;
 
 namespace Jellyfin.Plugin.MediathekViewDL.CuriousApe2020Fork.Configuration.SubscriptionSettings;
 

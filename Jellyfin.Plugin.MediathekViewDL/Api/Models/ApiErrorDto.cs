@@ -1,4 +1,5 @@
 using Jellyfin.Plugin.MediathekViewDL.Api.Models.Enums;
+using MediathekView.Api.Models.Enums;
 
 namespace Jellyfin.Plugin.MediathekViewDL.Api.Models;
 

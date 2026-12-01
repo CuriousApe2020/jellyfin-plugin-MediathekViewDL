@@ -1,5 +1,5 @@
-using Xunit;
 using Jellyfin.Plugin.MediathekViewDL.Services.Media;
+using Xunit;
 
 namespace Jellyfin.Plugin.MediathekViewDL.Tests;
 

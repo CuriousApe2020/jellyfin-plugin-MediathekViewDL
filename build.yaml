@@ -1,9 +1,9 @@
 ---
 name: "CuriousApes-MediathekView-Downloader"
 guid: "b24a1e41-befb-455c-8417-69b89f25c335"
-version: "0.0.0.36"
-targetAbi: "10.11.0.0"
-framework: "net9.0"
+version: "0.0.0.37"
+targetAbi: "12.0.0.0"
+framework: "net10.0"
 overview: "Sucht und lädt Inhalte aus den Mediatheken über die MediathekViewWeb-API. Community-Fork mit zusätzlichen Funktionen (Nebenspur-Erkennung, Originalversion-Sprachauflösung, Sender-übergreifende Tonspur-Gruppierung)."
 description: >
   Mit dem Plugin kann man die Mediatheken der öffentlich-rechtlichen Sender in Deutschland durchsuchen und Inhalte herunterladen.
@@ -15,6 +15,7 @@ owner: "CuriousApe2020"
 artifacts:
 - "Jellyfin.Plugin.MediathekViewDL.CuriousApe2020Fork.dll"
 - "FuzzySharp.dll"
+- "MediathekView.Api.CuriousApe2020Fork.dll"
 
 changelog: >
   Fehlerbehebung: das Nachtragen von Sprachcodes hat die Tonspur zwar
