@@ -32,7 +32,7 @@ public class ArdOriginalVersionLanguageResolverTests
     [InlineData("https://www.ardmediathek.de/video/some-show/some-episode/das-erste/Y3JpZDovL2Rhc2Vyc3RlLmRlL2FiYzEyMw")]
     // Trailing slash and query string must not become part of the id.
     [InlineData("https://www.ardmediathek.de/video/some-show/some-episode/das-erste/Y3JpZDovL2Rhc2Vyc3RlLmRlL2FiYzEyMw/?devicetype=pc")]
-    public async Task TryGetOriginalVersionLanguageAsync_ShouldUseLastPathSegmentAsItemId(string url)
+    public async Task LookUpOriginalVersionLanguageAsync_ShouldUseLastPathSegmentAsItemId(string url)
     {
         HttpRequestMessage? capturedRequest = null;
         var (resolver, handlerMock) = CreateResolver();
@@ -51,7 +51,7 @@ public class ArdOriginalVersionLanguageResolverTests
                 });
             });
 
-        var result = await resolver.TryGetOriginalVersionLanguageAsync(url, CancellationToken.None);
+        var result = (await resolver.LookUpOriginalVersionLanguageAsync(url, CancellationToken.None)).Language;
 
         Assert.Equal("eng", result);
         Assert.NotNull(capturedRequest);
@@ -59,7 +59,7 @@ public class ArdOriginalVersionLanguageResolverTests
     }
 
     [Fact]
-    public async Task TryGetOriginalVersionLanguageAsync_ShouldRequestTheMediaCollection()
+    public async Task LookUpOriginalVersionLanguageAsync_ShouldRequestTheMediaCollection()
     {
         HttpRequestMessage? capturedRequest = null;
         var (resolver, handlerMock) = CreateResolver();
@@ -78,7 +78,7 @@ public class ArdOriginalVersionLanguageResolverTests
                 });
             });
 
-        await resolver.TryGetOriginalVersionLanguageAsync(
+        await resolver.LookUpOriginalVersionLanguageAsync(
             "https://www.ardmediathek.de/video/Y3JpZDovL2Rhc2Vyc3RlLmRlL2FiYzEyMw",
             CancellationToken.None);
 
@@ -89,7 +89,7 @@ public class ArdOriginalVersionLanguageResolverTests
     }
 
     [Fact]
-    public async Task TryGetOriginalVersionLanguageAsync_ShouldReadLanguageFromMediaCollection_WhenNoOvLanguageCodeExists()
+    public async Task LookUpOriginalVersionLanguageAsync_ShouldReadLanguageFromMediaCollection_WhenNoOvLanguageCodeExists()
     {
         // Shape confirmed against ARD's page-gateway:
         // widgets[].mediaCollection.embedded.streams[].media[].audios[] entries of
@@ -104,15 +104,15 @@ public class ArdOriginalVersionLanguageResolverTests
             ]}}}]}
             """);
 
-        var result = await resolver.TryGetOriginalVersionLanguageAsync(
+        var result = (await resolver.LookUpOriginalVersionLanguageAsync(
             "https://www.ardmediathek.de/video/Y3JpZDovL2Rhc2Vyc3RlLmRlL2FiYzEyMw",
-            CancellationToken.None);
+            CancellationToken.None)).Language;
 
         Assert.Equal("eng", result);
     }
 
     [Fact]
-    public async Task TryGetOriginalVersionLanguageAsync_ShouldPreferAnAudioTrackMarkedAsOriginalVersion()
+    public async Task LookUpOriginalVersionLanguageAsync_ShouldPreferAnAudioTrackMarkedAsOriginalVersion()
     {
         var (resolver, handlerMock) = CreateResolver();
         SetResponse(
@@ -124,45 +124,45 @@ public class ArdOriginalVersionLanguageResolverTests
             ]}}}]}
             """);
 
-        var result = await resolver.TryGetOriginalVersionLanguageAsync(
+        var result = (await resolver.LookUpOriginalVersionLanguageAsync(
             "https://www.ardmediathek.de/video/Y3JpZDovL2Rhc2Vyc3RlLmRlL2FiYzEyMw",
-            CancellationToken.None);
+            CancellationToken.None)).Language;
 
         Assert.Equal("nld", result);
     }
 
     [Fact]
-    public async Task TryGetOriginalVersionLanguageAsync_ShouldNormalizeTwoLetterAndLocaleCodes()
+    public async Task LookUpOriginalVersionLanguageAsync_ShouldNormalizeTwoLetterAndLocaleCodes()
     {
         var (resolver, handlerMock) = CreateResolver();
         SetResponse(
             handlerMock,
             """{"widgets":[{"mediaCollection":{"embedded":{"streams":[{"media":[{"audios":[{"kind":"standard","languageCode":"en-GB"}]}]}]}}}]}""");
 
-        var result = await resolver.TryGetOriginalVersionLanguageAsync(
+        var result = (await resolver.LookUpOriginalVersionLanguageAsync(
             "https://www.ardmediathek.de/video/Y3JpZDovL2Rhc2Vyc3RlLmRlL2FiYzEyMw",
-            CancellationToken.None);
+            CancellationToken.None)).Language;
 
         Assert.Equal("eng", result);
     }
 
     [Fact]
-    public async Task TryGetOriginalVersionLanguageAsync_ShouldFallBackToTheMediaCollection_WhenOvLanguageCodeIsUndetermined()
+    public async Task LookUpOriginalVersionLanguageAsync_ShouldFallBackToTheMediaCollection_WhenOvLanguageCodeIsUndetermined()
     {
         var (resolver, handlerMock) = CreateResolver();
         SetResponse(
             handlerMock,
             """{"ovLanguageCode":"und","widgets":[{"mediaCollection":{"embedded":{"streams":[{"media":[{"audios":[{"kind":"standard","languageCode":"eng"}]}]}]}}}]}""");
 
-        var result = await resolver.TryGetOriginalVersionLanguageAsync(
+        var result = (await resolver.LookUpOriginalVersionLanguageAsync(
             "https://www.ardmediathek.de/video/Y3JpZDovL2Rhc2Vyc3RlLmRlL2FiYzEyMw",
-            CancellationToken.None);
+            CancellationToken.None)).Language;
 
         Assert.Equal("eng", result);
     }
 
     [Fact]
-    public async Task TryGetOriginalVersionLanguageAsync_ShouldReturnNull_WhenOnlyGermanAudioIsListed()
+    public async Task LookUpOriginalVersionLanguageAsync_ShouldReturnNull_WhenOnlyGermanAudioIsListed()
     {
         var (resolver, handlerMock) = CreateResolver();
         SetResponse(
@@ -174,15 +174,15 @@ public class ArdOriginalVersionLanguageResolverTests
             ]}}}]}
             """);
 
-        var result = await resolver.TryGetOriginalVersionLanguageAsync(
+        var result = (await resolver.LookUpOriginalVersionLanguageAsync(
             "https://www.ardmediathek.de/video/Y3JpZDovL2Rhc2Vyc3RlLmRlL2FiYzEyMw",
-            CancellationToken.None);
+            CancellationToken.None)).Language;
 
         Assert.Null(result);
     }
 
     [Fact]
-    public async Task TryGetOriginalVersionLanguageAsync_ShouldIgnoreSubtitleLanguages()
+    public async Task LookUpOriginalVersionLanguageAsync_ShouldIgnoreSubtitleLanguages()
     {
         var (resolver, handlerMock) = CreateResolver();
         SetResponse(
@@ -194,15 +194,15 @@ public class ArdOriginalVersionLanguageResolverTests
             }}}]}
             """);
 
-        var result = await resolver.TryGetOriginalVersionLanguageAsync(
+        var result = (await resolver.LookUpOriginalVersionLanguageAsync(
             "https://www.ardmediathek.de/video/Y3JpZDovL2Rhc2Vyc3RlLmRlL2FiYzEyMw",
-            CancellationToken.None);
+            CancellationToken.None)).Language;
 
         Assert.Null(result);
     }
 
     [Fact]
-    public async Task TryGetOriginalVersionLanguageAsync_ShouldReturnNull_WhenArdReportsTheLiteralOvMarker()
+    public async Task LookUpOriginalVersionLanguageAsync_ShouldReturnNull_WhenArdReportsTheLiteralOvMarker()
     {
         // Real shape of an ONE/WDR original-version item ("Sherlock & Daughter ... (Originalversion)"):
         // ARD says the track is the original version, but never says in which language.
@@ -219,9 +219,9 @@ public class ArdOriginalVersionLanguageResolverTests
             }}}]}
             """);
 
-        var result = await resolver.TryGetOriginalVersionLanguageAsync(
+        var result = (await resolver.LookUpOriginalVersionLanguageAsync(
             "https://www.ardmediathek.de/video/Y3JpZDovL3dkci5kZS9CZWl0cmFnLXNvcGhvcmEtMmZiMDVmMGQ",
-            CancellationToken.None);
+            CancellationToken.None)).Language;
 
         // Never "ov" - that is not a language code any player understands.
         Assert.Null(result);
@@ -242,36 +242,51 @@ public class ArdOriginalVersionLanguageResolverTests
     }
 
     [Fact]
-    public async Task TryGetOriginalVersionLanguageAsync_ShouldReturnNull_WhenItemIdLooksTooShort()
+    public async Task LookUpOriginalVersionLanguageAsync_ShouldReturnNull_WhenItemIdLooksTooShort()
     {
         var (resolver, _) = CreateResolver();
 
-        var result = await resolver.TryGetOriginalVersionLanguageAsync("https://www.ardmediathek.de/video/short", CancellationToken.None);
+        var result = (await resolver.LookUpOriginalVersionLanguageAsync("https://www.ardmediathek.de/video/short", CancellationToken.None)).Language;
 
         Assert.Null(result);
     }
 
     [Fact]
-    public async Task TryGetOriginalVersionLanguageAsync_ShouldReturnNull_WhenApiCallFails()
+    public async Task LookUpOriginalVersionLanguageAsync_ShouldReportGone_WhenTheBroadcasterAnswers404()
     {
+        // Arrange: the broadcaster has taken the entry down while MediathekViewWeb still lists it.
         var (resolver, handlerMock) = CreateResolver();
-        handlerMock
-            .Protected()
-            .Setup<Task<HttpResponseMessage>>(
-                "SendAsync",
-                ItExpr.IsAny<HttpRequestMessage>(),
-                ItExpr.IsAny<CancellationToken>())
-            .ReturnsAsync(new HttpResponseMessage(HttpStatusCode.NotFound));
+        SetStatus(handlerMock, HttpStatusCode.NotFound);
 
-        var result = await resolver.TryGetOriginalVersionLanguageAsync(
+        // Act
+        var lookup = await resolver.LookUpOriginalVersionLanguageAsync(
             "https://www.ardmediathek.de/video/Y3JpZDovL2Rhc2Vyc3RlLmRlL2FiYzEyMw",
             CancellationToken.None);
 
-        Assert.Null(result);
+        // Assert
+        Assert.Equal(OriginalVersionLanguageOutcome.Gone, lookup.Outcome);
+        Assert.Null(lookup.Language);
     }
 
     [Fact]
-    public async Task TryGetOriginalVersionLanguageAsync_ShouldFindOvLanguageCode_WhenNestedDeeplyInResponse()
+    public async Task LookUpOriginalVersionLanguageAsync_ShouldReportUnavailable_WhenTheBroadcasterFails()
+    {
+        // Arrange: a server error says nothing about the item, so the next run must ask again.
+        var (resolver, handlerMock) = CreateResolver();
+        SetStatus(handlerMock, HttpStatusCode.InternalServerError);
+
+        // Act
+        var lookup = await resolver.LookUpOriginalVersionLanguageAsync(
+            "https://www.ardmediathek.de/video/Y3JpZDovL2Rhc2Vyc3RlLmRlL2FiYzEyMw",
+            CancellationToken.None);
+
+        // Assert
+        Assert.Equal(OriginalVersionLanguageOutcome.Unavailable, lookup.Outcome);
+        Assert.Null(lookup.Language);
+    }
+
+    [Fact]
+    public async Task LookUpOriginalVersionLanguageAsync_ShouldFindOvLanguageCode_WhenNestedDeeplyInResponse()
     {
         var (resolver, handlerMock) = CreateResolver();
         handlerMock
@@ -285,11 +300,22 @@ public class ArdOriginalVersionLanguageResolverTests
                 Content = new StringContent("{\"widgets\":[{\"unrelated\":true},{\"mediaCollection\":{\"embedded\":{\"ovLanguageCode\":\"fra\"}}}]}")
             });
 
-        var result = await resolver.TryGetOriginalVersionLanguageAsync(
+        var result = (await resolver.LookUpOriginalVersionLanguageAsync(
             "https://www.ardmediathek.de/video/Y3JpZDovL2Rhc2Vyc3RlLmRlL2FiYzEyMw",
-            CancellationToken.None);
+            CancellationToken.None)).Language;
 
         Assert.Equal("fra", result);
+    }
+
+    private static void SetStatus(Mock<HttpMessageHandler> handlerMock, HttpStatusCode status)
+    {
+        handlerMock
+            .Protected()
+            .Setup<Task<HttpResponseMessage>>(
+                "SendAsync",
+                ItExpr.IsAny<HttpRequestMessage>(),
+                ItExpr.IsAny<CancellationToken>())
+            .ReturnsAsync(new HttpResponseMessage(status));
     }
 
     private static (ArdOriginalVersionLanguageResolver Resolver, Mock<HttpMessageHandler> HandlerMock) CreateResolver()

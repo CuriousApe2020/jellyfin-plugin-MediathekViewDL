@@ -15,15 +15,15 @@ public interface IBroadcasterOriginalVersionLanguageResolver
     /// Determines whether this resolver knows how to handle the given item website URL.
     /// </summary>
     /// <param name="itemWebsiteUrl">The item's broadcaster page URL.</param>
-    /// <returns>True if this resolver's <see cref="TryGetOriginalVersionLanguageAsync"/> should be tried.</returns>
+    /// <returns>True if this resolver's <see cref="LookUpOriginalVersionLanguageAsync"/> should be tried.</returns>
     bool CanResolve(string itemWebsiteUrl);
 
     /// <summary>
-    /// Attempts to resolve the original-version language code for the given item page URL. Only
+    /// Asks the broadcaster for the original-version language of the given item page URL. Only
     /// called after <see cref="CanResolve"/> returned true for the same URL.
     /// </summary>
     /// <param name="itemWebsiteUrl">The item's broadcaster page URL.</param>
     /// <param name="cancellationToken">Cancellation token.</param>
-    /// <returns>The language code if found, otherwise null.</returns>
-    Task<string?> TryGetOriginalVersionLanguageAsync(string itemWebsiteUrl, CancellationToken cancellationToken);
+    /// <returns>What the lookup established; never null.</returns>
+    Task<OriginalVersionLanguageLookup> LookUpOriginalVersionLanguageAsync(string itemWebsiteUrl, CancellationToken cancellationToken);
 }

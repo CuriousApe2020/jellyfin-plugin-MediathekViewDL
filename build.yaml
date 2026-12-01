@@ -18,6 +18,28 @@ artifacts:
 - "MediathekView.Api.CuriousApe2020Fork.dll"
 
 changelog: >
+  Achtung: ab dieser Version ist Jellyfin 12 Voraussetzung. Der Fork ist
+  auf den aktuellen Stand des Original-Plugins gebracht (Jellyfin 12,
+  .NET 10). Neu daraus: Qualitaetsauswahl ueber minimale/maximale
+  Aufloesung statt "auf niedrigere Qualitaet ausweichen", parallele
+  Downloads mit einstellbarer Anzahl, einstellbare API-Adressen und Direct
+  Play fuer virtuelle Eintraege. Die alten Schalter "Auf niedrigere
+  Qualitaet ausweichen" und "URL pruefen" entfallen; bitte die
+  Qualitaetseinstellungen der Abos einmal ansehen.
+
+  Fehlerbehebung: beim Umstellen von http auf https blieb Port 80 in der
+  Adresse stehen ("https://...:80/..."). Solche Adressen sind nicht
+  erreichbar; betroffen waren vor allem ZDF- und NDR-Dateien, die dann in
+  schlechterer Qualitaet oder gar nicht geladen wurden.
+
+  Fehlerbehebung: die Sprache von Originalversionen wurde bei jedem
+  Abo-Lauf fuer jeden Eintrag erneut bei ARD bzw. arte abgefragt - an
+  einem Tag rund 2.300 Abfragen fuer 635 Eintraege. Antworten werden
+  jetzt gemerkt (gefundene Sprache 30 Tage, entfernter Eintrag 7 Tage,
+  keine Sprache 1 Tag); nur fehlgeschlagene Abfragen werden wiederholt.
+  Von ARD entfernte Eintraege erscheinen im Log nicht mehr als Warnung.
+
+  Zuvor in 0.0.0.36:
   Fehlerbehebung: das Nachtragen von Sprachcodes hat die Tonspur zwar
   umbenannt, sie danach aber trotzdem noch einmal heruntergeladen. Die
   Bibliothek wurde eingelesen, bevor umbenannt wurde, und dieses Bild wird

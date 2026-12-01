@@ -1,4 +1,5 @@
 using System;
+using System.Net;
 using System.Net.Http;
 using System.Text.Json;
 using System.Text.RegularExpressions;
@@ -40,13 +41,14 @@ public class ArteOriginalVersionLanguageResolver : IBroadcasterOriginalVersionLa
     }
 
     /// <inheritdoc/>
-    public async Task<string?> TryGetOriginalVersionLanguageAsync(string itemWebsiteUrl, CancellationToken cancellationToken)
+    public async Task<OriginalVersionLanguageLookup> LookUpOriginalVersionLanguageAsync(string itemWebsiteUrl, CancellationToken cancellationToken)
     {
         var match = VideoIdRegex.Match(itemWebsiteUrl);
         if (!match.Success)
         {
+            // Asking again would read the same URL the same way, so this is a final answer.
             _logger.LogWarning("Could not extract arte video id from URL '{Url}'.", itemWebsiteUrl);
-            return null;
+            return OriginalVersionLanguageLookup.NotNamed;
         }
 
         var videoId = match.Groups["id"].Value;
@@ -56,10 +58,16 @@ public class ArteOriginalVersionLanguageResolver : IBroadcasterOriginalVersionLa
         try
         {
             using var response = await _httpClient.GetAsync(apiUrl, cancellationToken).ConfigureAwait(false);
+            if (response.StatusCode == HttpStatusCode.NotFound)
+            {
+                _logger.LogInformation("arte no longer lists '{Url}' (player-config answered 404).", itemWebsiteUrl);
+                return OriginalVersionLanguageLookup.Gone;
+            }
+
             if (!response.IsSuccessStatusCode)
             {
                 _logger.LogWarning("arte player-config lookup for '{Url}' failed with status {Status}.", itemWebsiteUrl, response.StatusCode);
-                return null;
+                return OriginalVersionLanguageLookup.Unavailable;
             }
 
             using var stream = await response.Content.ReadAsStreamAsync(cancellationToken).ConfigureAwait(false);
@@ -67,12 +75,12 @@ public class ArteOriginalVersionLanguageResolver : IBroadcasterOriginalVersionLa
 
             var languageCode = FindOriginalVersionLanguageCode(doc.RootElement);
             _logger.LogInformation("Original-version language lookup for '{Url}' resolved to '{Language}'.", itemWebsiteUrl, languageCode ?? "(not found)");
-            return languageCode;
+            return OriginalVersionLanguageLookup.FromLanguage(languageCode);
         }
         catch (Exception ex)
         {
             _logger.LogWarning(ex, "Failed to resolve original-version language for '{Url}'.", itemWebsiteUrl);
-            return null;
+            return OriginalVersionLanguageLookup.Unavailable;
         }
     }
 

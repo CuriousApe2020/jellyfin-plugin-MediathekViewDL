@@ -55,6 +55,10 @@ namespace Jellyfin.Plugin.MediathekViewDL
             serviceCollection.AddHttpClient<IBroadcasterOriginalVersionLanguageResolver, ArteOriginalVersionLanguageResolver>("MediathekViewDLFork.ArteOriginalVersionLanguageResolver");
             serviceCollection.AddTransient<IOriginalVersionLanguageResolver, OriginalVersionLanguageResolver>();
 
+            // One store for the whole server: the resolver above is transient, and an answer is only
+            // worth remembering if the next subscription run sees it.
+            serviceCollection.AddSingleton(_ => new OriginalVersionLanguageCache(TimeProvider.System));
+
             // Database
             serviceCollection.AddDbContext<MediathekViewDlDbContext>(options =>
             {

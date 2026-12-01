@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Net;
 using System.Net.Http;
 using System.Text.Json;
 using System.Threading;
@@ -38,7 +39,7 @@ public class ArdOriginalVersionLanguageResolver : IBroadcasterOriginalVersionLan
     }
 
     /// <inheritdoc/>
-    public async Task<string?> TryGetOriginalVersionLanguageAsync(string itemWebsiteUrl, CancellationToken cancellationToken)
+    public async Task<OriginalVersionLanguageLookup> LookUpOriginalVersionLanguageAsync(string itemWebsiteUrl, CancellationToken cancellationToken)
     {
         // Take the last non-empty path segment as the item's crid. This works for both
         // MediathekViewWeb's own short-form URL (ardmediathek.de/video/{crid}, no slug or
@@ -50,8 +51,9 @@ public class ArdOriginalVersionLanguageResolver : IBroadcasterOriginalVersionLan
 
         if (string.IsNullOrWhiteSpace(itemId) || itemId.Length < 20)
         {
+            // Asking again would read the same URL the same way, so this is a final answer.
             _logger.LogWarning("Could not extract ARD item id from URL '{Url}'.", itemWebsiteUrl);
-            return null;
+            return OriginalVersionLanguageLookup.NotNamed;
         }
 
         // "mcV6=true" is what makes the page-gateway include the item's media collection at all -
@@ -64,10 +66,18 @@ public class ArdOriginalVersionLanguageResolver : IBroadcasterOriginalVersionLan
         try
         {
             using var response = await _httpClient.GetAsync(apiUrl, cancellationToken).ConfigureAwait(false);
+            if (response.StatusCode == HttpStatusCode.NotFound)
+            {
+                // ARD answers 404 for entries it has taken down while MediathekViewWeb still lists
+                // them - an expected answer, not a failure of the lookup.
+                _logger.LogInformation("ARD no longer lists '{Url}' (page-gateway answered 404).", itemWebsiteUrl);
+                return OriginalVersionLanguageLookup.Gone;
+            }
+
             if (!response.IsSuccessStatusCode)
             {
                 _logger.LogWarning("ARD page-gateway lookup for '{Url}' failed with status {Status}.", itemWebsiteUrl, response.StatusCode);
-                return null;
+                return OriginalVersionLanguageLookup.Unavailable;
             }
 
             using var stream = await response.Content.ReadAsStreamAsync(cancellationToken).ConfigureAwait(false);
@@ -90,16 +100,16 @@ public class ArdOriginalVersionLanguageResolver : IBroadcasterOriginalVersionLan
                 _logger.LogInformation(
                     "ARD lists '{Url}' as an original version but does not name its language (languageCode 'ov'). Set the subscription's original language to tag this track.",
                     itemWebsiteUrl);
-                return null;
+                return OriginalVersionLanguageLookup.NotNamed;
             }
 
             _logger.LogInformation("Original-version language lookup for '{Url}' resolved to '{Language}'.", itemWebsiteUrl, languageCode ?? "(not found)");
-            return languageCode;
+            return OriginalVersionLanguageLookup.FromLanguage(languageCode);
         }
         catch (Exception ex)
         {
             _logger.LogWarning(ex, "Failed to resolve original-version language for '{Url}'.", itemWebsiteUrl);
-            return null;
+            return OriginalVersionLanguageLookup.Unavailable;
         }
     }
 
