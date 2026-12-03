@@ -311,6 +311,12 @@ function updateDate(target, field, value) {
                             <input :value="formatDate(editedSub.Search.MaxBroadcastDate)" @input="updateDate(editedSub.Search, 'MaxBroadcastDate', $event.target.value)" type="date" class="field-input">
                         </div>
                     </div>
+                    <div class="checkbox-field">
+                        <label>
+                            <input v-model="editedSub.Search.ExcludeFutureBroadcasts" type="checkbox"> Keine zukünftigen Ausstrahlungen
+                        </label>
+                        <p class="field-desc">Sendungen, die noch nicht gelaufen sind, werden für dieses Abo nicht gesucht – auch wenn „Suche in zukünftigen Ausstrahlungen“ in den Einstellungen an ist. Sinnvoll für Sport und andere Live-Übertragungen: Die werden oft Tage vorher mit einem Livestream gelistet und erst nach der Sendung als Aufzeichnung.</p>
+                    </div>
                 </div>
 
                 <!-- Download Tab -->

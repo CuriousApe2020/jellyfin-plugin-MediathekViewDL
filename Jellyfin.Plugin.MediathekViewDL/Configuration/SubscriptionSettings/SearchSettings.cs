@@ -26,4 +26,14 @@ public record SearchSettings : BaseSearchSettings
     /// </remarks>
     [XmlArrayItem(ElementName = "QueryFieldsDto")]
     public Collection<QueryFieldsDto> Criteria { get; init; } = new();
+
+    /// <summary>
+    /// Gets a value indicating whether broadcasts that have not aired yet are left out for this
+    /// subscription, even when the global "search in future broadcasts" option is on.
+    /// </summary>
+    /// <remarks>
+    /// Useful for sport and other live events: MediathekView lists them days ahead with a live
+    /// stream URL, which only becomes a downloadable recording after the broadcast.
+    /// </remarks>
+    public bool ExcludeFutureBroadcasts { get; init; }
 }

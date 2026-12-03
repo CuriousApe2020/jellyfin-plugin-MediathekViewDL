@@ -31,6 +31,15 @@ describe('SubscriptionFactory', () => {
             expect(subscription.Search.MaxDurationMinutes).toBe(60)
         })
 
+        it('ShouldIncludeFutureBroadcasts_ByDefault', () => {
+            // Arrange
+            const defaults = {}
+            // Act
+            const subscription = SubscriptionFactory.createDefault(defaults)
+            // Assert
+            expect(subscription.Search.ExcludeFutureBroadcasts).toBe(false)
+        })
+
         it('ShouldUseDownloadSettingsFlags_WhenProvided', () => {
             // Arrange
             const defaults = {

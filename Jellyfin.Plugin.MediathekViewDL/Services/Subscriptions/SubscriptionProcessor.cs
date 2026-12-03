@@ -1464,7 +1464,7 @@ public class SubscriptionProcessor : ISubscriptionProcessor
                 MaxDuration = subscription.Search.MaxDurationMinutes * 60,
                 MinBroadcastDate = subscription.Search.MinBroadcastDate,
                 MaxBroadcastDate = subscription.Search.MaxBroadcastDate,
-                Future = _configurationProvider.Configuration.Search.SearchInFutureBroadcasts,
+                Future = _configurationProvider.Configuration.Search.SearchInFutureBroadcasts && !subscription.Search.ExcludeFutureBroadcasts,
             };
 
             QueryResultDto result;

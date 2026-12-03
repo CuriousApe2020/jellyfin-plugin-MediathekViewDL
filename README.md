@@ -159,6 +159,7 @@ Das Herzstück des Plugins. Hier definieren Sie, was regelmäßig gesucht wird.
 | **Download-Pfad** | Überschreibt den globalen Standard-Download-Pfad nur für dieses Abo. |
 | **Min. / Max. Dauer** | Filtert Ergebnisse anhand der Dauer (in Minuten). |
 | **Min. / Max. Datum** | Filtert Ergebnisse anhand des Sendedatums. |
+| **Keine zukünftigen Ausstrahlungen** | Sucht für dieses Abo keine Sendungen, die noch nicht gelaufen sind - auch wenn *Suche in zukünftigen Ausstrahlungen* in den Einstellungen an ist. Gedacht für Sport und andere Live-Übertragungen, die Tage vorher nur mit einem Livestream gelistet werden. |
 | **Nur Serien herunterladen** | Lädt nur Inhalte, bei denen Staffel und Episode (SxxExx) erkannt wurden (`EnforceSeriesParsing`). |
 | **Absolute Nummerierung erlauben** | Erlaubt Episoden wie "Episode 5" statt "S01E05". (Nur aktiv wenn "Nur Serien" aktiv). |
 | **Metadaten (.nfo) erstellen** | Generiert NFO-Dateien mit Beschreibungen und Tags für Jellyfin/Kodi. |
@@ -197,6 +198,8 @@ Behalten Sie den Überblick über laufende und vergangene Downloads.
 
 *   **Aktive Downloads:** Zeigt den aktuellen Fortschritt, Status und Geschwindigkeit. Laufende Downloads können hier abgebrochen werden.
 *   **Historie:** Eine Liste der erfolgreich abgeschlossenen Downloads.
+*   **Livestreams:** Zeigt eine Sendung noch auf einen Livestream statt auf eine Aufzeichnung (typisch für angekündigte Sport-Übertragungen), wird sie übersprungen statt endlos mitgeschnitten - sonst würde sie die Warteschlange blockieren. Der nächste Abo-Lauf versucht es erneut; nach der Sendung steht meist die Aufzeichnung bereit.
+*   **ZDF-Server:** ZDF liefert dieselben Dateien über zwei Server (`rodlzdf` und `nrodlzdf`). Fehlt eine Datei auf einem davon, wird zuerst der andere Server versucht, bevor auf eine niedrigere Qualität ausgewichen wird.
 
 ### 📋 Logs
 (Tab: *Logs*)
