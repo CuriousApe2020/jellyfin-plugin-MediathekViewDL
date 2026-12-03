@@ -85,6 +85,14 @@ public record AccessibilitySettings
     public bool AllowSignLanguage { get; init; }
 
     /// <summary>
+    /// Gets a value indicating whether subtitle tracks for the deaf and hard of hearing (SDH: with
+    /// sounds and music) that a broadcaster's stream offers are downloaded, as "Title.deu.sdh.vtt".
+    /// On by default: such a track is a separate file nobody has to switch on, and for arte it is
+    /// often the only complete German subtitle track.
+    /// </summary>
+    public bool DownloadHearingImpairedSubtitles { get; init; } = true;
+
+    /// <summary>
     /// Gets the audio-track language(s) an item must have - in addition to its normal main track - for
     /// it to be downloaded at all: ISO 639 codes separated by commas (e.g. "eng" or "eng, fra"), where
     /// any one of them is enough. Checked against every audio track

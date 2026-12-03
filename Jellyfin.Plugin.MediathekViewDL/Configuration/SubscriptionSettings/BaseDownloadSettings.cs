@@ -33,6 +33,19 @@ public record BaseDownloadSettings
     public string? SelectedAudioLanguages { get; init; }
 
     /// <summary>
+    /// Gets which of the subtitle tracks offered by the broadcaster's stream are stored: only those
+    /// matching a downloaded audio track, or additionally the ones in <see cref="AdditionalSubtitleLanguages"/>.
+    /// </summary>
+    public SubtitleLanguageMode SubtitleLanguageMode { get; init; } = SubtitleLanguageMode.AudioLanguages;
+
+    /// <summary>
+    /// Gets the subtitle languages stored in addition to the audio languages when
+    /// <see cref="SubtitleLanguageMode"/> is <see cref="SubtitleLanguageMode.AudioAndSelectedLanguages"/>:
+    /// ISO 639 codes separated by commas (e.g. "deu, eng"), two- or three-letter.
+    /// </summary>
+    public string? AdditionalSubtitleLanguages { get; init; }
+
+    /// <summary>
     /// Gets a value indicating whether to download the full video for secondary audio languages.
     /// If false, only the audio track will be extracted for secondary languages.
     /// </summary>

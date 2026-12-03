@@ -36,6 +36,8 @@ namespace Jellyfin.Plugin.MediathekViewDL.Tests
         private readonly Mock<IFFmpegService> _ffmpegServiceMock;
         private readonly Mock<IDownloadHistoryRepository> _downloadHistoryRepositoryMock;
         private readonly Mock<IConfigurationProvider> _configurationProviderMock;
+        private readonly Mock<IHlsSubtitleTrackReader> _subtitleTrackReaderMock = new();
+        private readonly Mock<IArdSubtitleTrackReader> _ardSubtitleTrackReaderMock = new();
         private readonly Mock<IDownloadQueueManager> _downloadQueueManagerMock;
         private readonly Mock<IOriginalVersionLanguageResolver> _originalVersionLanguageResolverMock;
         private readonly Mock<IUndefinedAudioLanguageBackfill> _undefinedAudioLanguageBackfillMock;
@@ -66,6 +68,14 @@ namespace Jellyfin.Plugin.MediathekViewDL.Tests
                 .Setup(x => x.TryGetOriginalVersionLanguageAsync(It.IsAny<string?>(), It.IsAny<CancellationToken>()))
                 .ReturnsAsync((string?)null);
 
+            // Default setup: the stream lists no subtitle tracks of its own.
+            _subtitleTrackReaderMock
+                .Setup(x => x.GetSubtitleTracksAsync(It.IsAny<string>(), It.IsAny<CancellationToken>()))
+                .ReturnsAsync(Array.Empty<HlsSubtitleTrack>());
+            _ardSubtitleTrackReaderMock
+                .Setup(x => x.GetSubtitleTracksAsync(It.IsAny<string?>(), It.IsAny<CancellationToken>()))
+                .ReturnsAsync(Array.Empty<ArdSubtitleTrack>());
+
             _qualitySelector = CreateQualitySelector(_ffmpegServiceMock);
 
             _processor = new SubscriptionProcessor(
@@ -80,7 +90,9 @@ namespace Jellyfin.Plugin.MediathekViewDL.Tests
                 _downloadQueueManagerMock.Object,
                 _originalVersionLanguageResolverMock.Object,
                 _undefinedAudioLanguageBackfillMock.Object,
-                _qualitySelector
+                _qualitySelector,
+                _subtitleTrackReaderMock.Object,
+                _ardSubtitleTrackReaderMock.Object
             );
         }
 
@@ -1571,6 +1583,256 @@ namespace Jellyfin.Plugin.MediathekViewDL.Tests
             var job = jobs[0];
             Assert.Equal(2, job.DownloadItems.Count); // Video + Subtitle
             Assert.Contains(job.DownloadItems, d => d.JobType == DownloadType.SubtitleDownload && d.SourceUrl == "http://subs.ttml");
+        }
+
+        private void SetUpArteItemWithStreamSubtitles()
+        {
+            var item = new ResultItem
+            {
+                Id = "arte-1",
+                Title = "Life on Mars (1/8)",
+                UrlVideo = "https://manifest-arte.akamaized.net/112349-001-A.m3u8",
+                UrlSubtitle = "https://arte-cmafhls.akamaized.net/medias/112349-001-A_st_VO-FRA.vtt"
+            };
+            _apiClientMock.Setup(x => x.SearchAsync(It.IsAny<ApiQueryDto>(), It.IsAny<CancellationToken>()))
+                .ReturnsAsync(new ResultChannels
+                {
+                    Results = new Collection<ResultItem> { item },
+                    QueryInfo = new QueryInfo { TotalResults = 1 }
+                }.ToDto(new ApiQueryDto(), false));
+
+            _videoParserMock.Setup(x => x.ParseVideoInfo(It.IsAny<string>(), It.IsAny<string>(), It.IsAny<string>()))
+                .Returns(new VideoInfo { Title = "Life on Mars", Language = "deu" });
+            _fileNameBuilderServiceMock
+                .Setup(x => x.GenerateDownloadPaths(It.IsAny<VideoInfo>(), It.IsAny<Subscription>(), It.IsAny<DownloadContext>(), It.IsAny<FileType?>()))
+                .Returns(new DownloadPaths { DirectoryPath = "/tmp", MainFilePath = "/tmp/Life on Mars.mkv", SubtitleFilePath = "/tmp/Life on Mars.deu.ttml" });
+
+            var tracks = new[]
+            {
+                new HlsSubtitleTrack("deu", "Deutsch (automatische Untertitel)", true, false, "https://cdn/VA-ALL.m3u8"),
+                new HlsSubtitleTrack("deu", "Deutsch (Für Gehörlose und Schwerhörige)", false, true, "https://cdn/VA-MAL.m3u8"),
+                new HlsSubtitleTrack("fra", "Französisch", false, false, "https://cdn/VO-FRA.m3u8"),
+                new HlsSubtitleTrack("pol", "Polnisch", false, false, "https://cdn/VO-POL.m3u8"),
+            };
+            _subtitleTrackReaderMock
+                .Setup(x => x.GetSubtitleTracksAsync("https://manifest-arte.akamaized.net/112349-001-A.m3u8", It.IsAny<CancellationToken>()))
+                .ReturnsAsync(tracks);
+            _subtitleTrackReaderMock
+                .Setup(x => x.ResolveSubtitleFileUrlAsync(It.IsAny<HlsSubtitleTrack>(), It.IsAny<CancellationToken>()))
+                .ReturnsAsync((HlsSubtitleTrack t, CancellationToken _) => t.PlaylistUrl.Replace(".m3u8", ".vtt", StringComparison.Ordinal));
+        }
+
+        [Fact]
+        public async Task GetJobsForSubscriptionAsync_ShouldTakeStreamSubtitlesInTheAudioLanguage_AndLeaveOutMediathekViewsOwn()
+        {
+            // Arrange: arte lists several subtitle tracks in its stream; MediathekView's single file is
+            // one of them (here a French one that would have been stored as German).
+            SetUpArteItemWithStreamSubtitles();
+            var subscription = new Subscription { Name = "Life on Mars" };
+
+            // Act
+            var jobs = await _processor.GetJobsForSubscriptionAsync(subscription, true, CancellationToken.None);
+
+            // Assert
+            var subtitles = Assert.Single(jobs).DownloadItems
+                .Where(d => d.JobType == DownloadType.SubtitleDownload)
+                .Select(d => (d.DestinationPath, d.SourceUrl))
+                .OrderBy(d => d.DestinationPath, StringComparer.Ordinal)
+                .ToList();
+            Assert.Equal(
+                new[]
+                {
+                    ("/tmp/Life on Mars.deu.forced.vtt", "https://cdn/VA-ALL.vtt"),
+                    ("/tmp/Life on Mars.deu.sdh.vtt", "https://cdn/VA-MAL.vtt"),
+                },
+                subtitles);
+        }
+
+        [Fact]
+        public async Task GetJobsForSubscriptionAsync_ShouldAlsoTakeTheAdditionalSubtitleLanguages_WhenSelected()
+        {
+            // Arrange
+            SetUpArteItemWithStreamSubtitles();
+            var subscription = new Subscription
+            {
+                Name = "Life on Mars",
+                Download = new DownloadSettings
+                {
+                    SubtitleLanguageMode = SubtitleLanguageMode.AudioAndSelectedLanguages,
+                    AdditionalSubtitleLanguages = "fr, eng"
+                }
+            };
+
+            // Act
+            var jobs = await _processor.GetJobsForSubscriptionAsync(subscription, true, CancellationToken.None);
+
+            // Assert
+            var paths = Assert.Single(jobs).DownloadItems
+                .Where(d => d.JobType == DownloadType.SubtitleDownload)
+                .Select(d => d.DestinationPath)
+                .ToList();
+            Assert.Contains("/tmp/Life on Mars.fra.vtt", paths);
+            Assert.DoesNotContain("/tmp/Life on Mars.pol.vtt", paths);
+            Assert.Equal(3, paths.Count);
+        }
+
+        [Fact]
+        public async Task GetJobsForSubscriptionAsync_ShouldLeaveOutHearingImpairedSubtitles_WhenSwitchedOffInAccessibility()
+        {
+            // Arrange
+            SetUpArteItemWithStreamSubtitles();
+            var subscription = new Subscription
+            {
+                Name = "Life on Mars",
+                Accessibility = new AccessibilitySettings { DownloadHearingImpairedSubtitles = false }
+            };
+
+            // Act
+            var jobs = await _processor.GetJobsForSubscriptionAsync(subscription, true, CancellationToken.None);
+
+            // Assert
+            var paths = Assert.Single(jobs).DownloadItems
+                .Where(d => d.JobType == DownloadType.SubtitleDownload)
+                .Select(d => d.DestinationPath);
+            Assert.Equal(new[] { "/tmp/Life on Mars.deu.forced.vtt" }, paths);
+        }
+
+        [Fact]
+        public async Task GetJobsForSubscriptionAsync_ShouldNotReadStreamSubtitles_WhenSubtitlesAreOff()
+        {
+            // Arrange
+            SetUpArteItemWithStreamSubtitles();
+            var subscription = new Subscription { Name = "Life on Mars" };
+
+            // Act
+            var jobs = await _processor.GetJobsForSubscriptionAsync(subscription, false, CancellationToken.None);
+
+            // Assert
+            Assert.DoesNotContain(Assert.Single(jobs).DownloadItems, d => d.JobType == DownloadType.SubtitleDownload);
+            _subtitleTrackReaderMock.Verify(
+                x => x.GetSubtitleTracksAsync(It.IsAny<string>(), It.IsAny<CancellationToken>()),
+                Times.Never());
+        }
+
+        private void SetUpItemWithMediathekViewSubtitle(string subtitleUrl, string website)
+        {
+            var item = new ResultItem
+            {
+                Id = "sub-1",
+                Title = "Film",
+                UrlVideo = "https://media.example/film.mp4",
+                UrlSubtitle = subtitleUrl,
+                UrlWebsite = website
+            };
+            _apiClientMock.Setup(x => x.SearchAsync(It.IsAny<ApiQueryDto>(), It.IsAny<CancellationToken>()))
+                .ReturnsAsync(new ResultChannels
+                {
+                    Results = new Collection<ResultItem> { item },
+                    QueryInfo = new QueryInfo { TotalResults = 1 }
+                }.ToDto(new ApiQueryDto(), false));
+            _videoParserMock.Setup(x => x.ParseVideoInfo(It.IsAny<string>(), It.IsAny<string>(), It.IsAny<string>()))
+                .Returns(new VideoInfo { Title = "Film", Language = "deu" });
+            _fileNameBuilderServiceMock
+                .Setup(x => x.GenerateDownloadPaths(It.IsAny<VideoInfo>(), It.IsAny<Subscription>(), It.IsAny<DownloadContext>(), It.IsAny<FileType?>()))
+                .Returns(new DownloadPaths { DirectoryPath = "/tmp", MainFilePath = "/tmp/Film.mkv", SubtitleFilePath = "/tmp/Film.deu.ttml" });
+        }
+
+        private static string[] SubtitlePaths(List<DownloadJob> jobs) => Assert.Single(jobs).DownloadItems
+            .Where(d => d.JobType == DownloadType.SubtitleDownload)
+            .Select(d => d.DestinationPath)
+            .OrderBy(p => p, StringComparer.Ordinal)
+            .ToArray();
+
+        [Fact]
+        public async Task GetJobsForSubscriptionAsync_ShouldNameZdfSubtitlesForTheHardOfHearing_AsSdh()
+        {
+            // Arrange
+            SetUpItemWithMediathekViewSubtitle(
+                "https://utstreaming.zdf.de/mtt/zdf/26/12/film/3/F1055381_hoh_deu_Film_080413.xml",
+                "https://www.zdf.de/filme/film-100.html");
+            var subscription = new Subscription { Name = "Filme" };
+
+            // Act
+            var jobs = await _processor.GetJobsForSubscriptionAsync(subscription, true, CancellationToken.None);
+
+            // Assert
+            Assert.Equal(new[] { "/tmp/Film.deu.sdh.ttml", "/tmp/Film.deu.sdh.vtt" }, SubtitlePaths(jobs));
+        }
+
+        [Fact]
+        public async Task GetJobsForSubscriptionAsync_ShouldLeaveOutZdfSubtitlesForTheHardOfHearing_WhenSwitchedOff()
+        {
+            // Arrange
+            SetUpItemWithMediathekViewSubtitle(
+                "https://utstreaming.zdf.de/mtt/zdf/26/12/film/3/F1055381_hoh_deu_Film_080413.xml",
+                "https://www.zdf.de/filme/film-100.html");
+            var subscription = new Subscription
+            {
+                Name = "Filme",
+                Accessibility = new AccessibilitySettings { DownloadHearingImpairedSubtitles = false }
+            };
+
+            // Act
+            var jobs = await _processor.GetJobsForSubscriptionAsync(subscription, true, CancellationToken.None);
+
+            // Assert
+            Assert.Empty(SubtitlePaths(jobs));
+        }
+
+        [Fact]
+        public async Task GetJobsForSubscriptionAsync_ShouldTakeEveryArdSubtitleTrack_WithItsKind()
+        {
+            // Arrange: MediathekView passes on only ARD's first subtitle entry; the page-gateway has them all.
+            const string Page = "https://www.ardmediathek.de/video/film/Y3JpZDovL2FydGUudHYvcHVibGljYXRpb24vMTM0NDM5LTAwMC1B";
+            SetUpItemWithMediathekViewSubtitle("https://api.ardmediathek.de/player-service/subtitle/ebutt/urn:ard:subtitle:c3", Page);
+            _ardSubtitleTrackReaderMock
+                .Setup(x => x.GetSubtitleTracksAsync(Page, It.IsAny<CancellationToken>()))
+                .ReturnsAsync(new[]
+                {
+                    new ArdSubtitleTrack("deu", false, false, "https://api.ardmediathek.de/player-service/subtitle/webvtt/urn:ard:subtitle:a1.vtt"),
+                    new ArdSubtitleTrack("deu", true, false, "https://api.ardmediathek.de/player-service/subtitle/ebutt/urn:ard:subtitle:c3"),
+                    new ArdSubtitleTrack("fra", false, false, "https://api.ardmediathek.de/player-service/subtitle/webvtt/urn:ard:subtitle:f4.vtt"),
+                });
+            var subscription = new Subscription { Name = "Filme" };
+
+            // Act
+            var jobs = await _processor.GetJobsForSubscriptionAsync(subscription, true, CancellationToken.None);
+
+            // Assert
+            Assert.Equal(new[] { "/tmp/Film.deu.forced.ttml", "/tmp/Film.deu.vtt" }, SubtitlePaths(jobs));
+        }
+
+        [Fact]
+        public async Task GetJobsForSubscriptionAsync_ShouldKeepAnUnmarkedSubtitle_AsBefore()
+        {
+            // Arrange: a broadcaster that tells nothing about its subtitle - still downloaded, old name.
+            SetUpItemWithMediathekViewSubtitle("https://www.kika.de/sub/film.xml", "https://www.kika.de/film");
+            var subscription = new Subscription
+            {
+                Name = "Filme",
+                Accessibility = new AccessibilitySettings { DownloadHearingImpairedSubtitles = false }
+            };
+
+            // Act
+            var jobs = await _processor.GetJobsForSubscriptionAsync(subscription, true, CancellationToken.None);
+
+            // Assert
+            Assert.Contains("/tmp/Film.deu.ttml", SubtitlePaths(jobs));
+        }
+
+        [Fact]
+        public void GetWantedSubtitleLanguages_ShouldCombineMainAndExtractedAudioLanguages()
+        {
+            // Arrange
+            var job = new DownloadJob { ItemId = "1", Title = "a", ItemInfo = new VideoInfo { Title = "a" } };
+            job.DownloadItems.Add(new DownloadItem { JobType = DownloadType.AudioExtraction, Language = "eng", DestinationPath = "a.eng.mka" });
+            job.DownloadItems.Add(new DownloadItem { JobType = DownloadType.SubtitleDownload, Language = "fra", DestinationPath = "a.fra.vtt" });
+
+            // Act
+            var wanted = SubscriptionProcessor.GetWantedSubtitleLanguages(new DownloadSettings(), job, "de");
+
+            // Assert
+            Assert.Equal(new[] { "deu", "eng" }, wanted.OrderBy(l => l, StringComparer.Ordinal));
         }
 
         [Fact]

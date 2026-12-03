@@ -53,6 +53,8 @@ const defMaxDuration = ref('')
 const defUseStreamingUrlFiles = ref(false)
 const defAudioLanguageMode = ref(0)
 const defSelectedAudioLanguages = ref('')
+const defSubtitleLanguageMode = ref(0)
+const defAdditionalSubtitleLanguages = ref('')
 const defDownloadFullVideoSecondaryAudio = ref(false)
 const defDetectUndetectedSecondaryAudio = ref(false)
 const defDetectCrossResultAudioVariants = ref(false)
@@ -107,6 +109,7 @@ const defDetectUndetectedClearSpeech = ref(false)
 const defDetectCrossResultClearSpeech = ref(false)
 const defAddClearSpeechToExistingEpisodes = ref(false)
 const defAllowSignLanguage = ref(false)
+const defDownloadHearingImpairedSubtitles = ref(true)
 const defRequiredAudioLanguage = ref('')
 
 // Maintenance
@@ -116,6 +119,7 @@ const allowDownloadOnUnknownDiskSpace = ref(false)
 // The plugin config can deliver enums as numbers or as names, depending on how the host serializes
 // them - normalize to the numeric form the radio buttons bind to.
 const AUDIO_LANGUAGE_MODE = { All: 0, Selected: 1 }
+const SUBTITLE_LANGUAGE_MODE = { AudioLanguages: 0, AudioAndSelectedLanguages: 1 }
 const UNDEFINED_OV_HANDLING = { UseFallbackLanguage: 0, StoreAsUndetermined: 1, SkipTrack: 2 }
 
 function toEnumValue(value, names, fallback) {
@@ -219,6 +223,8 @@ async function loadConfig() {
     defUseStreamingUrlFiles.value = defDl.UseStreamingUrlFiles ?? false
     defAudioLanguageMode.value = toEnumValue(defDl.AudioLanguageMode, AUDIO_LANGUAGE_MODE, 0)
     defSelectedAudioLanguages.value = defDl.SelectedAudioLanguages ?? ''
+    defSubtitleLanguageMode.value = toEnumValue(defDl.SubtitleLanguageMode, SUBTITLE_LANGUAGE_MODE, 0)
+    defAdditionalSubtitleLanguages.value = defDl.AdditionalSubtitleLanguages ?? ''
     defDownloadFullVideoSecondaryAudio.value = defDl.DownloadFullVideoForSecondaryAudio ?? false
     defDetectUndetectedSecondaryAudio.value = defDl.DetectUndetectedSecondaryAudio ?? false
     defDetectCrossResultAudioVariants.value = defDl.DetectCrossResultAudioVariants ?? false
@@ -258,6 +264,7 @@ async function loadConfig() {
     defDetectCrossResultClearSpeech.value = defAccess.DetectCrossResultClearSpeech ?? false
     defAddClearSpeechToExistingEpisodes.value = defAccess.AddClearSpeechToExistingEpisodes ?? false
     defAllowSignLanguage.value = defAccess.AllowSignLanguage ?? false
+    defDownloadHearingImpairedSubtitles.value = defAccess.DownloadHearingImpairedSubtitles ?? true
     defRequiredAudioLanguage.value = defAccess.RequiredAudioLanguage ?? ''
 
   } catch (e) {
@@ -322,6 +329,8 @@ async function saveConfig() {
         UseStreamingUrlFiles: defUseStreamingUrlFiles.value,
         AudioLanguageMode: defAudioLanguageMode.value,
         SelectedAudioLanguages: defSelectedAudioLanguages.value,
+        SubtitleLanguageMode: defSubtitleLanguageMode.value,
+        AdditionalSubtitleLanguages: defAdditionalSubtitleLanguages.value,
         DownloadFullVideoForSecondaryAudio: defDownloadFullVideoSecondaryAudio.value,
         DetectUndetectedSecondaryAudio: defDetectUndetectedSecondaryAudio.value,
         DetectCrossResultAudioVariants: defDetectCrossResultAudioVariants.value,
@@ -364,6 +373,7 @@ async function saveConfig() {
         DetectCrossResultClearSpeech: defDetectCrossResultClearSpeech.value,
         AddClearSpeechToExistingEpisodes: defAddClearSpeechToExistingEpisodes.value,
         AllowSignLanguage: defAllowSignLanguage.value,
+        DownloadHearingImpairedSubtitles: defDownloadHearingImpairedSubtitles.value,
         RequiredAudioLanguage: defRequiredAudioLanguage.value
       }
     }
@@ -778,6 +788,17 @@ onMounted(() => {
             <label><input v-model="defCleanAudioTrackLabels" type="checkbox"> Tonspur-Bezeichnungen bereinigen</label>
             <p class="field-desc">Entfernt die vom Sender eingebettete Tonspur-Bezeichnung (z.B. "Hessischer Rundfunk mp4toolbox 1.17.1"). Jellyfin erzeugt dann selbst eine saubere, übersetzte Bezeichnung aus Sprache, Codec und Kanälen. Betrifft auch die Hauptspur.</p>
           </div>
+          <div class="sub-section-title">Untertitel-Sprachen</div>
+          <p class="field-desc">Gilt für alle Untertitel, deren Sprache bekannt ist: die Spuren im Stream (z.B. arte), alle Untertitel, die ARD zu einer Sendung führt, und ZDF-Untertitel. Sie werden als eigene Dateien neben die Folge gelegt, z.B. <code>Folge.deu.vtt</code> oder <code>Folge.eng.forced.vtt</code>. Ob auch Untertitel für Gehörlose und Schwerhörige geladen werden, steht unter "Barrierefreiheit". Untertitel anderer Sender, die nichts über sich verraten, werden wie bisher immer geladen. Setzt voraus, dass "Untertitel herunterladen" in den Einstellungen an ist.</p>
+          <div class="radio-field">
+            <label><input v-model="defSubtitleLanguageMode" type="radio" :value="0"> Nur Untertitel zu den Tonspuren</label>
+            <p class="field-desc">Untertitel in den Sprachen der heruntergeladenen Tonspuren - zur deutschen Hauptspur also deutsche, zu einer englischen Originalton-Spur englische.</p>
+          </div>
+          <div class="radio-field">
+            <label><input v-model="defSubtitleLanguageMode" type="radio" :value="1"> Zusätzlich diese Sprachen</label>
+            <input v-model="defAdditionalSubtitleLanguages" :disabled="defSubtitleLanguageMode !== 1" type="text" class="field-input" placeholder="ISO-Codes, mit Komma getrennt - z.B. deu, eng">
+            <p class="field-desc">Zusätzlich die hier eingetragenen Sprachen, falls vorhanden - z.B. <code>deu</code>, damit es zu jeder Originalversion auch deutsche Untertitel gibt.</p>
+          </div>
           <div class="checkbox-field">
             <label><input v-model="defAlwaysCreateSubfolder" type="checkbox"> Unterordner für Abo erstellen</label>
             <p class="field-desc">Erstellt immer einen Unterordner mit dem Namen des Abonnements, auch wenn es sich um Filme handelt und die globale Einstellung "Beim Film Downloads Ordner für das Thema erstellen" deaktiviert ist.</p>
@@ -928,6 +949,10 @@ onMounted(() => {
           <div class="checkbox-field">
             <label><input v-model="defAllowSignLanguage" type="checkbox"> Gebärdensprache erlauben</label>
             <p class="field-desc">Lädt auch Inhalte mit Gebärdensprache herunter (sofern verfügbar).</p>
+          </div>
+          <div class="checkbox-field">
+            <label><input v-model="defDownloadHearingImpairedSubtitles" type="checkbox"> Untertitel für Gehörlose und Schwerhörige herunterladen</label>
+            <p class="field-desc">Untertitel mit Geräuschen und Musik, als <code>Folge.deu.sdh.vtt</code> neben der Folge. Erkannt bei arte, ARD ("closed-captions") und ZDF (bei ZDF sind praktisch alle Untertitel so gekennzeichnet). Welche Sprachen, legt "Untertitel-Sprachen" im Reiter "Download" fest. Ausgeschaltet fehlen bei ZDF und oft bei arte also die deutschen Untertitel ganz.</p>
           </div>
           <div class="field">
             <label class="field-label">Nur wenn diese Tonspur verfügbar ist (ISO Code, z.B. 'eng', bei mehreren mit Komma getrennt)</label>

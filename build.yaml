@@ -28,6 +28,28 @@ changelog: >
   niedrigere Qualitaet ausgewichen. Jetzt wird zuerst der andere Server
   versucht.
 
+  Neu: alle Untertitel mit Sprache und Art. arte bietet je Sendung
+  mehrere Untertitelspuren im Stream an (z.B. Deutsch fuer
+  Hoergeschaedigte, Franzoesisch, Polnisch), ARD fuehrt oft mehrere
+  Untertitel (normal, fuer Hoergeschaedigte, erzwungen); ueber
+  MediathekView kam davon hoechstens einer an, ohne Angabe der Art. Jetzt
+  werden sie als eigene Dateien geladen (Folge.deu.vtt, Folge.deu.sdh.vtt,
+  Folge.eng.forced.vtt ...). ZDF-Untertitel fuer Hoergeschaedigte heissen
+  jetzt Folge.deu.sdh.vtt.
+  Neue Abo-Option "Untertitel-Sprachen" (auch als Abo-Standardwert): nur
+  Untertitel zu den Tonspuren oder zusaetzlich bestimmte Sprachen, z.B.
+  immer Deutsch, falls vorhanden. Untertitel fuer Gehoerlose und
+  Schwerhoerige (Folge.deu.sdh.vtt) lassen sich im Reiter
+  Barrierefreiheit abschalten.
+
+  arte-Fassungen mit eingebrannten Untertiteln ("mit Untertitel",
+  "Originalversion mit Untertitel") werden uebersprungen, wenn dieselbe
+  Fassung auch ohne angeboten wird - sie landeten sonst als zweite Kopie
+  der Folge in der Bibliothek.
+
+  Neu: Aktive Downloads und Download-Verlauf zeigen, aus welchem Abo ein
+  Eintrag stammt oder ob er manuell gestartet wurde.
+
   Zuvor in 0.0.0.37:
   Achtung: ab dieser Version ist Jellyfin 12 Voraussetzung. Der Fork ist
   auf den aktuellen Stand des Original-Plugins gebracht (Jellyfin 12,

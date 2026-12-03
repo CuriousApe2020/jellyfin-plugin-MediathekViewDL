@@ -57,6 +57,8 @@ namespace Jellyfin.Plugin.MediathekViewDL
 
             // Reads HLS playlists before a download so a live stream is not recorded without end.
             serviceCollection.AddHttpClient<IHlsLiveStreamDetector, HlsLiveStreamDetector>("MediathekViewDLFork.HlsLiveStreamDetector");
+            serviceCollection.AddHttpClient<IHlsSubtitleTrackReader, HlsSubtitleTrackReader>("MediathekViewDLFork.HlsSubtitleTrackReader");
+            serviceCollection.AddHttpClient<IArdSubtitleTrackReader, ArdSubtitleTrackReader>("MediathekViewDLFork.ArdSubtitleTrackReader");
 
             // One store for the whole server: the resolver above is transient, and an answer is only
             // worth remembering if the next subscription run sees it.

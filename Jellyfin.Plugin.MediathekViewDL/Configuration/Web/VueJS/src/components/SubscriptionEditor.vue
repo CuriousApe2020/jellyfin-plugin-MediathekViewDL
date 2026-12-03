@@ -30,6 +30,7 @@ const heightOptions = [
 // The plugin config can deliver enums as numbers or as names, depending on how the host
 // serializes them - normalize to the numeric form the radio buttons bind to.
 const AUDIO_LANGUAGE_MODE = { All: 0, Selected: 1 }
+const SUBTITLE_LANGUAGE_MODE = { AudioLanguages: 0, AudioAndSelectedLanguages: 1 }
 const UNDEFINED_OV_HANDLING = { UseFallbackLanguage: 0, StoreAsUndetermined: 1, SkipTrack: 2 }
 
 function toEnumValue(value, names, fallback) {
@@ -107,9 +108,12 @@ watch(() => props.subscription, (newVal) => {
         copy.Metadata = copy.Metadata || {}
         copy.Accessibility = copy.Accessibility || {}
         copy.Download.AudioLanguageMode = toEnumValue(copy.Download.AudioLanguageMode, AUDIO_LANGUAGE_MODE, 0)
+        copy.Download.SubtitleLanguageMode = toEnumValue(copy.Download.SubtitleLanguageMode, SUBTITLE_LANGUAGE_MODE, 0)
+        copy.Download.AdditionalSubtitleLanguages = copy.Download.AdditionalSubtitleLanguages ?? ''
         copy.Metadata.UndefinedOriginalVersionHandling = toEnumValue(copy.Metadata.UndefinedOriginalVersionHandling, UNDEFINED_OV_HANDLING, 1)
         copy.Metadata.BackfillAudioLanguages = copy.Metadata.BackfillAudioLanguages ?? true
         copy.Accessibility.DownloadClearSpeech = copy.Accessibility.DownloadClearSpeech ?? false
+        copy.Accessibility.DownloadHearingImpairedSubtitles = copy.Accessibility.DownloadHearingImpairedSubtitles ?? true
         // Normalize quality settings for subscriptions created before the new options existed
         copy.Download.MinHeight = copy.Download.MinHeight ?? null
         copy.Download.MaxHeight = copy.Download.MaxHeight ?? null
@@ -417,6 +421,26 @@ function updateDate(target, field, value) {
                         </label>
                         <p class="field-desc">Entfernt die vom Sender eingebettete Tonspur-Bezeichnung (z.B. "Hessischer Rundfunk mp4toolbox 1.17.1"). Jellyfin erzeugt dann selbst eine saubere, in der Sprache des Benutzers übersetzte Bezeichnung aus Sprache, Codec und Kanälen. Betrifft auch die Hauptspur.</p>
                     </div>
+                    <h4 class="section-title">Untertitel-Sprachen</h4>
+                    <p class="field-desc">Gilt für alle Untertitel, deren Sprache bekannt ist: die Spuren im Stream (z.B. arte), alle Untertitel, die ARD zu einer Sendung führt, und ZDF-Untertitel. Sie werden als eigene Dateien neben die Folge gelegt, z.B. <code>Folge.deu.vtt</code> oder <code>Folge.eng.forced.vtt</code>. Ob auch Untertitel für Gehörlose und Schwerhörige geladen werden, steht unter "Barrierefreiheit". Untertitel anderer Sender, die nichts über sich verraten, werden wie bisher immer geladen. Setzt voraus, dass "Untertitel herunterladen" in den Einstellungen an ist.</p>
+                    <div class="radio-field">
+                        <label>
+                            <input v-model="editedSub.Download.SubtitleLanguageMode" type="radio" :value="0"> Nur Untertitel zu den Tonspuren
+                        </label>
+                        <p class="field-desc">Untertitel in den Sprachen der heruntergeladenen Tonspuren - zur deutschen Hauptspur also deutsche, zu einer englischen Originalton-Spur englische.</p>
+                    </div>
+                    <div class="radio-field">
+                        <label>
+                            <input v-model="editedSub.Download.SubtitleLanguageMode" type="radio" :value="1"> Zusätzlich diese Sprachen
+                        </label>
+                        <input
+                            v-model="editedSub.Download.AdditionalSubtitleLanguages"
+                            :disabled="editedSub.Download.SubtitleLanguageMode !== 1"
+                            type="text"
+                            class="field-input"
+                            placeholder="ISO-Codes, mit Komma getrennt - z.B. deu, eng">
+                        <p class="field-desc">Zusätzlich die hier eingetragenen Sprachen, falls vorhanden - z.B. <code>deu</code>, damit es zu jeder Originalversion auch deutsche Untertitel gibt.</p>
+                    </div>
                     <div class="checkbox-field">
                         <label>
                             <input v-model="editedSub.Download.AlwaysCreateSubfolder" type="checkbox"> Unterordner für dieses Abo erstellen
@@ -613,6 +637,12 @@ function updateDate(target, field, value) {
                             <input v-model="editedSub.Accessibility.AllowSignLanguage" type="checkbox"> Versionen mit Gebärdensprache herunterladen
                         </label>
                         <p class="field-desc">Lädt auch Inhalte mit Gebärdensprache herunter (sofern verfügbar).</p>
+                    </div>
+                    <div class="checkbox-field">
+                        <label>
+                            <input v-model="editedSub.Accessibility.DownloadHearingImpairedSubtitles" type="checkbox"> Untertitel für Gehörlose und Schwerhörige herunterladen
+                        </label>
+                        <p class="field-desc">Untertitel mit Geräuschen und Musik, als <code>Folge.deu.sdh.vtt</code> neben der Folge. Erkannt bei arte, ARD ("closed-captions") und ZDF (bei ZDF sind praktisch alle Untertitel so gekennzeichnet). Welche Sprachen, legt "Untertitel-Sprachen" im Reiter "Download" fest. Ausgeschaltet fehlen bei ZDF und oft bei arte also die deutschen Untertitel ganz.</p>
                     </div>
                     <p class="field-desc">Der Filter "Nur wenn diese Tonspur verfügbar ist" steht im Reiter "Suche" unter den Suchanfragen.</p>
                 </div>

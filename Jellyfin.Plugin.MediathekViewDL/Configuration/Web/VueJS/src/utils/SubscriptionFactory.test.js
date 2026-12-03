@@ -31,6 +31,44 @@ describe('SubscriptionFactory', () => {
             expect(subscription.Search.MaxDurationMinutes).toBe(60)
         })
 
+        it('ShouldTakeSubtitleLanguagesFromDefaults_WhenProvided', () => {
+            // Arrange
+            const defaults = { DownloadSettings: { SubtitleLanguageMode: 1, AdditionalSubtitleLanguages: 'deu' } }
+            // Act
+            const subscription = SubscriptionFactory.createDefault(defaults)
+            // Assert
+            expect(subscription.Download.SubtitleLanguageMode).toBe(1)
+            expect(subscription.Download.AdditionalSubtitleLanguages).toBe('deu')
+        })
+
+        it('ShouldDownloadHearingImpairedSubtitles_ByDefault', () => {
+            // Arrange
+            const defaults = {}
+            // Act
+            const subscription = SubscriptionFactory.createDefault(defaults)
+            // Assert
+            expect(subscription.Accessibility.DownloadHearingImpairedSubtitles).toBe(true)
+        })
+
+        it('ShouldTakeHearingImpairedSubtitlesFromDefaults_WhenSwitchedOff', () => {
+            // Arrange
+            const defaults = { AccessibilitySettings: { DownloadHearingImpairedSubtitles: false } }
+            // Act
+            const subscription = SubscriptionFactory.createDefault(defaults)
+            // Assert
+            expect(subscription.Accessibility.DownloadHearingImpairedSubtitles).toBe(false)
+        })
+
+        it('ShouldOnlyTakeSubtitlesForTheAudio_ByDefault', () => {
+            // Arrange
+            const defaults = {}
+            // Act
+            const subscription = SubscriptionFactory.createDefault(defaults)
+            // Assert
+            expect(subscription.Download.SubtitleLanguageMode).toBe(0)
+            expect(subscription.Download.AdditionalSubtitleLanguages).toBe('')
+        })
+
         it('ShouldUseDownloadSettingsFlags_WhenProvided', () => {
             // Arrange
             const defaults = {
