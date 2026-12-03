@@ -197,6 +197,7 @@ Behalten Sie den Überblick über laufende und vergangene Downloads.
 
 *   **Aktive Downloads:** Zeigt den aktuellen Fortschritt, Status und Geschwindigkeit. Laufende Downloads können hier abgebrochen werden.
 *   **Historie:** Eine Liste der erfolgreich abgeschlossenen Downloads.
+*   **Herkunft:** Jeder Eintrag zeigt, aus welchem Abo er stammt (`Abo: <Name>`), ob er manuell gestartet wurde (`Manuell`) oder ob sein Abo inzwischen gelöscht ist (`Gelöschtes Abo`).
 *   **Livestreams:** Zeigt eine Sendung noch auf einen Livestream statt auf eine Aufzeichnung (typisch für angekündigte Sport-Übertragungen), wird sie übersprungen statt endlos mitgeschnitten - sonst würde sie die Warteschlange blockieren. Der nächste Abo-Lauf versucht es erneut; nach der Sendung steht meist die Aufzeichnung bereit.
 *   **ZDF-Server:** ZDF liefert dieselben Dateien über zwei Server (`rodlzdf` und `nrodlzdf`). Fehlt eine Datei auf einem davon, wird zuerst der andere Server versucht, bevor auf eine niedrigere Qualität ausgewichen wird.
 

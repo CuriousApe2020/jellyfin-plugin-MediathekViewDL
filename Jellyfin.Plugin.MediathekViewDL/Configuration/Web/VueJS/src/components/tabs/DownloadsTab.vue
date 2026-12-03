@@ -1,6 +1,7 @@
 <script setup>
 import { ref, onMounted, onUnmounted, computed } from 'vue'
 import ApiService from '../../utils/ApiService'
+import { buildSubscriptionNameMap, getDownloadSource } from '../../utils/DownloadSource'
 
 const Dashboard = window.Dashboard ?? null
 
@@ -10,6 +11,7 @@ const loading = ref(true)
 const error = ref(null)
 const expandedGroups = ref(new Set())
 const expandedActive = ref(new Set())
+const subscriptionNames = ref(new Map())
 let refreshInterval = null
 
 const statusMap = {
@@ -35,6 +37,19 @@ async function fetchActiveDownloads() {
   } catch (e) {
     console.error('Failed to fetch active downloads', e)
   }
+}
+
+async function fetchSubscriptionNames() {
+  try {
+    subscriptionNames.value = buildSubscriptionNameMap(await ApiService.getSubscriptions())
+  } catch (e) {
+    // Without names every subscription download reads "Gelöschtes Abo"; still better than no list.
+    console.error('Failed to fetch subscriptions', e)
+  }
+}
+
+function sourceOf(subscriptionId) {
+  return getDownloadSource(subscriptionId, subscriptionNames.value)
 }
 
 async function fetchHistory() {
@@ -150,7 +165,7 @@ function getItemResult(dl, destinationPath) {
 }
 
 onMounted(async () => {
-  await Promise.all([fetchActiveDownloads(), fetchHistory()])
+  await Promise.all([fetchSubscriptionNames(), fetchActiveDownloads(), fetchHistory()])
   refreshInterval = setInterval(fetchActiveDownloads, 3000)
 })
 
@@ -198,6 +213,7 @@ onUnmounted(() => {
                 <span :class="['status-badge', getStatusClass(dl.Status)]">
                   {{ getStatusLabel(dl.Status) }}
                 </span>
+                <span :class="['source-badge', 'source-' + sourceOf(dl.SubscriptionId).kind]">{{ sourceOf(dl.SubscriptionId).label }}</span>
                 <span v-if="dl.Status === 'Downloading'" class="progress-text">{{ Math.round(dl.Progress) }}%</span>
               </div>
             </div>
@@ -269,6 +285,7 @@ onUnmounted(() => {
                 {{ group.DisplayName || 'Unbekannter Titel' }}
               </div>
               <div class="item-meta">
+                <span :class="['source-badge', 'source-' + sourceOf(group.SubscriptionId).kind]">{{ sourceOf(group.SubscriptionId).label }}</span>
                 <span class="timestamp-text">{{ formatDate(group.LatestTimestamp) }}</span>
                 <span v-if="group.Entries.length > 1" class="file-count">({{ group.Entries.length }} Dateien)</span>
               </div>
@@ -339,6 +356,9 @@ onUnmounted(() => {
 
 .timestamp-text { color: var(--mvpl-text-secondary, #a1a1aa); }
 .file-count { color: var(--mvpl-text-muted, #71717a); }
+.source-badge { padding: 1px 8px; border-radius: 10px; font-size: 0.8rem; border: 1px solid var(--mvpl-border, #3f3f46); color: var(--mvpl-text-secondary, #a1a1aa); }
+.source-manual { font-style: italic; }
+.source-deleted { color: var(--mvpl-text-muted, #71717a); text-decoration: line-through; }
 
 .item-progress { grid-column: 1 / -1; margin-top: 5px; }
 .progress-bar-bg { background: var(--mvpl-bg, #18181b); height: 8px; border-radius: 4px; overflow: hidden; }
