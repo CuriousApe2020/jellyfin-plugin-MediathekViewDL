@@ -31,6 +31,26 @@ describe('SubscriptionFactory', () => {
             expect(subscription.Search.MaxDurationMinutes).toBe(60)
         })
 
+        it('ShouldTakeSubtitleLanguagesFromDefaults_WhenProvided', () => {
+            // Arrange
+            const defaults = { DownloadSettings: { SubtitleLanguageMode: 1, AdditionalSubtitleLanguages: 'deu' } }
+            // Act
+            const subscription = SubscriptionFactory.createDefault(defaults)
+            // Assert
+            expect(subscription.Download.SubtitleLanguageMode).toBe(1)
+            expect(subscription.Download.AdditionalSubtitleLanguages).toBe('deu')
+        })
+
+        it('ShouldOnlyTakeSubtitlesForTheAudio_ByDefault', () => {
+            // Arrange
+            const defaults = {}
+            // Act
+            const subscription = SubscriptionFactory.createDefault(defaults)
+            // Assert
+            expect(subscription.Download.SubtitleLanguageMode).toBe(0)
+            expect(subscription.Download.AdditionalSubtitleLanguages).toBe('')
+        })
+
         it('ShouldUseDownloadSettingsFlags_WhenProvided', () => {
             // Arrange
             const defaults = {

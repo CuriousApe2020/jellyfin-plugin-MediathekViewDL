@@ -23,6 +23,8 @@ export const SubscriptionFactory = {
       DownloadFullVideoForSecondaryAudio: defaults.DownloadSettings?.DownloadFullVideoForSecondaryAudio || false,
       AudioLanguageMode: defaults.DownloadSettings?.AudioLanguageMode ?? 0,
       SelectedAudioLanguages: defaults.DownloadSettings?.SelectedAudioLanguages || '',
+      SubtitleLanguageMode: defaults.DownloadSettings?.SubtitleLanguageMode ?? 0,
+      AdditionalSubtitleLanguages: defaults.DownloadSettings?.AdditionalSubtitleLanguages || '',
       DetectUndetectedSecondaryAudio: defaults.DownloadSettings?.DetectUndetectedSecondaryAudio || false,
       DetectCrossResultAudioVariants: defaults.DownloadSettings?.DetectCrossResultAudioVariants || false,
       AddAudioToExistingEpisodes: defaults.DownloadSettings?.AddAudioToExistingEpisodes || false,

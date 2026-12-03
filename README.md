@@ -127,7 +127,7 @@ Hier konfigurieren Sie das globale Verhalten des Plugins. Die Einstellungen sind
 | **Abo-Standardwerte** | Legen Sie fest, mit welchen Einstellungen neue Abonnements initial erstellt werden. |
 | **Wartung** | Aktiviert die automatische Bereinigung ungültiger `.strm`-Dateien (Link-Check). |
 | **Suchtiefe & Seitengröße** | Konfigurieren Sie, wie viele Ergebnisse pro API-Anfrage geladen werden und wie viele Seiten maximal durchsucht werden sollen (optimiert die Geschwindigkeit vs. Vollständigkeit). |
-| **Untertitel herunterladen** | Aktiviert den automatischen Untertitel-Download. |
+| **Untertitel herunterladen** | Aktiviert den automatischen Untertitel-Download. Bietet der Sender im Stream selbst mehrere Untertitelspuren an (z.B. arte), werden diese als eigene Dateien geladen (`Folge.deu.vtt`, `Folge.deu.sdh.vtt` für Hörgeschädigte, `Folge.eng.forced.vtt`); welche Sprachen, legt jedes Abo fest. |
 | **Minimaler freier Speicherplatz** | Stoppt Downloads bei wenig Speicherplatz (konfigurierbar). |
 | **Maximale Bandbreite** | Begrenzung in MBit/s (0 = unbegrenzt). |
 | **Parallele Downloads** | Anzahl der gleichzeitig laufenden Downloads (1–10, Standard: 1). |
@@ -170,6 +170,7 @@ Das Herzstück des Plugins. Hier definieren Sie, was regelmäßig gesucht wird.
 | ↳ **Sprachcodes nachtragen** | Benennt vorhandene `*.und.mka` um und taggt sie neu, sobald die Sprache bekannt wird - auch wenn der Sender sie erst bei einer Neuausstrahlung nennt. |
 | **Audiodeskription / Klare Sprache** (Reiter *Barrierefreiheit*) | Zwei getrennte Schalter, beide standardmäßig aus; jeder klappt sein eigenes Untermenü mit den drei Erkennungs-Optionen auf (URL-Muster, verwandte Suchtreffer, nachträgliches Hinzufügen). So lässt sich die eine Fassung suchen, ohne die andere mitzunehmen. Sind beide aus, werden solche Fassungen übersprungen. |
 | **Nur wenn diese Tonspur verfügbar ist** (Reiter *Suche*) | Lädt nur Titel, die eine Tonspur in einer der angegebenen Sprachen haben (mehrere mit Komma). |
+| **Untertitel-Sprachen** (Reiter *Download*) | Welche der im Stream angebotenen Untertitelspuren geladen werden: *Nur Untertitel zu den Tonspuren* (Standard) oder *Zusätzlich diese Sprachen* mit einer Liste von ISO-Codes, z.B. `deu`, damit es zu jeder Originalversion auch deutsche Untertitel gibt - falls vorhanden. Auch als Abo-Standardwert einstellbar. arte-Fassungen mit eingebrannten Untertiteln ("mit Untertitel") werden übersprungen, wenn dieselbe Fassung ohne eingebrannte Untertitel ebenfalls angeboten wird. |
 | **Streaming (.strm) verwenden** | Speichert keine Videodatei, sondern nur eine Textdatei, die auf den Online-Stream verweist. |
 | **Vollständiges Video für sek. Audio** | Lädt das komplette Video, auch wenn es eine andere Sprache als Deutsch hat (sonst nur Audio-Extrakt). (Nicht bei .strm). |
 | **Nicht-Episoden als Extras** | Behandelt Videos ohne Episodennummer als Bonusmaterial. |

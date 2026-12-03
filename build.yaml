@@ -28,6 +28,22 @@ changelog: >
   niedrigere Qualitaet ausgewichen. Jetzt wird zuerst der andere Server
   versucht.
 
+  Neu: Untertitel aus dem Stream. arte bietet je Sendung mehrere
+  Untertitelspuren an (z.B. Deutsch fuer Hoergeschaedigte, Franzoesisch,
+  Polnisch); bisher kam davon hoechstens eine an. Jetzt werden sie als
+  eigene Dateien geladen (Folge.deu.sdh.vtt, Folge.eng.forced.vtt ...).
+  Neue Abo-Option "Untertitel-Sprachen" (auch als Abo-Standardwert): nur
+  Untertitel zu den Tonspuren oder zusaetzlich bestimmte Sprachen, z.B.
+  immer Deutsch, falls vorhanden.
+
+  arte-Fassungen mit eingebrannten Untertiteln ("mit Untertitel",
+  "Originalversion mit Untertitel") werden uebersprungen, wenn dieselbe
+  Fassung auch ohne angeboten wird - sie landeten sonst als zweite Kopie
+  der Folge in der Bibliothek.
+
+  Neu: Aktive Downloads und Download-Verlauf zeigen, aus welchem Abo ein
+  Eintrag stammt oder ob er manuell gestartet wurde.
+
   Zuvor in 0.0.0.37:
   Achtung: ab dieser Version ist Jellyfin 12 Voraussetzung. Der Fork ist
   auf den aktuellen Stand des Original-Plugins gebracht (Jellyfin 12,

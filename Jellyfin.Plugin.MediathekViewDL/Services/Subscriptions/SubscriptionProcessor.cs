@@ -40,6 +40,7 @@ public class SubscriptionProcessor : ISubscriptionProcessor
     private readonly IDownloadQueueManager _downloadQueueManager;
     private readonly IOriginalVersionLanguageResolver _originalVersionLanguageResolver;
     private readonly IVideoQualitySelector _qualitySelector;
+    private readonly IHlsSubtitleTrackReader _subtitleTrackReader;
 
     /// <summary>
     /// Initializes a new instance of the <see cref="SubscriptionProcessor"/> class.
@@ -56,6 +57,7 @@ public class SubscriptionProcessor : ISubscriptionProcessor
     /// <param name="originalVersionLanguageResolver">Resolves the correct original-version language code from the relevant broadcaster's own API.</param>
     /// <param name="undefinedAudioLanguageBackfill">Fills in the language of audio tracks that were stored as "und" before it was known.</param>
     /// <param name="qualitySelector">The video quality selector.</param>
+    /// <param name="subtitleTrackReader">Reads the subtitle tracks a broadcaster's HLS stream offers.</param>
     public SubscriptionProcessor(
         ILogger<SubscriptionProcessor> logger,
         IMediathekViewApiClient apiClient,
@@ -68,7 +70,8 @@ public class SubscriptionProcessor : ISubscriptionProcessor
         IDownloadQueueManager downloadQueueManager,
         IOriginalVersionLanguageResolver originalVersionLanguageResolver,
         IUndefinedAudioLanguageBackfill undefinedAudioLanguageBackfill,
-        IVideoQualitySelector qualitySelector)
+        IVideoQualitySelector qualitySelector,
+        IHlsSubtitleTrackReader subtitleTrackReader)
     {
         _logger = logger;
         _apiClient = apiClient;
@@ -82,6 +85,7 @@ public class SubscriptionProcessor : ISubscriptionProcessor
         _originalVersionLanguageResolver = originalVersionLanguageResolver;
         _undefinedAudioLanguageBackfill = undefinedAudioLanguageBackfill;
         _qualitySelector = qualitySelector;
+        _subtitleTrackReader = subtitleTrackReader;
     }
 
     /// <inheritdoc/>
@@ -230,8 +234,23 @@ public class SubscriptionProcessor : ISubscriptionProcessor
         LocalEpisodeCache? localEpisodeCache,
         [EnumeratorCancellation] CancellationToken cancellationToken)
     {
-        await foreach (var item in QueryApiAsync(subscription, cancellationToken: cancellationToken).ConfigureAwait(false))
+        // Collected up front: whether an item is a burned-in duplicate depends on the other results.
+        var results = new List<ResultItemDto>();
+        await foreach (var result in QueryApiAsync(subscription, cancellationToken: cancellationToken).ConfigureAwait(false))
         {
+            results.Add(result);
+        }
+
+        var burnedInDuplicates = BurnedInSubtitleVariants.FindDuplicates(results);
+
+        foreach (var item in results)
+        {
+            if (burnedInDuplicates.Contains(item))
+            {
+                _logger.LogDebug("Skipping '{Title}' (ID: {Id}): the same version without burned-in subtitles is listed too.", item.Title, item.Id);
+                continue;
+            }
+
             if (honorHistory && !subscription.IgnoreHistory && await IsInDownloadCache(item, subscription.Id).ConfigureAwait(false))
             {
                 _logger.LogDebug("Skipping item '{Title}' (ID: {Id}) as it was already processed for subscription '{SubscriptionName}'.", item.Title, item.Id, subscription.Name);
@@ -349,6 +368,99 @@ public class SubscriptionProcessor : ISubscriptionProcessor
         }
 
         return jobs;
+    }
+
+    /// <summary>
+    /// Adds the subtitle tracks listed in the item's HLS stream that the subscription wants: those
+    /// in a language of a downloaded audio track and, if configured, the additional languages. Each
+    /// lands next to the main file with a tag Jellyfin reads, e.g. "Title.deu.sdh.vtt".
+    /// </summary>
+    /// <returns>True if the stream lists subtitle tracks at all, whether or not any was wanted.</returns>
+    private async Task<bool> AddStreamSubtitlesAsync(
+        Subscription subscription,
+        DownloadJob job,
+        ResultItemDto item,
+        string videoUrl,
+        string mainFilePath,
+        string? mainLanguage,
+        CancellationToken cancellationToken)
+    {
+        var tracks = await _subtitleTrackReader.GetSubtitleTracksAsync(videoUrl, cancellationToken).ConfigureAwait(false);
+        if (tracks.Count == 0)
+        {
+            return false;
+        }
+
+        var wanted = GetWantedSubtitleLanguages(subscription.Download, job, mainLanguage);
+        var basePath = Path.ChangeExtension(mainFilePath, null);
+        foreach (var track in tracks)
+        {
+            if (!wanted.Contains(track.LanguageCode))
+            {
+                continue;
+            }
+
+            var destination = basePath + "." + track.FileNameTag + ".vtt";
+            if (job.DownloadItems.Any(existing => string.Equals(existing.DestinationPath, destination, StringComparison.OrdinalIgnoreCase)))
+            {
+                continue;
+            }
+
+            var fileUrl = await _subtitleTrackReader.ResolveSubtitleFileUrlAsync(track, cancellationToken).ConfigureAwait(false);
+            if (fileUrl is null)
+            {
+                continue;
+            }
+
+            _ = TryAddDownloadItem(job, new DownloadItem
+            {
+                SourceUrl = fileUrl,
+                DestinationPath = destination,
+                Language = track.LanguageCode,
+                JobType = DownloadType.SubtitleDownload
+            });
+        }
+
+        _logger.LogDebug(
+            "'{Title}' lists {Count} subtitle track(s) in its stream; wanted languages: {Languages}.",
+            item.Title,
+            tracks.Count,
+            string.Join(", ", wanted));
+        return true;
+    }
+
+    /// <summary>
+    /// Collects the subtitle languages a job wants: the languages of its audio - the main track and
+    /// every extracted audio track - plus the configured additional ones.
+    /// </summary>
+    /// <param name="settings">The subscription's download settings.</param>
+    /// <param name="job">The job whose audio tracks count.</param>
+    /// <param name="mainLanguage">The main track's language.</param>
+    /// <returns>Normalized three-letter codes.</returns>
+    internal static HashSet<string> GetWantedSubtitleLanguages(BaseDownloadSettings settings, DownloadJob job, string? mainLanguage)
+    {
+        var wanted = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        var main = LanguageCodes.Normalize(mainLanguage);
+        if (main is not null)
+        {
+            wanted.Add(main);
+        }
+
+        foreach (var audio in job.DownloadItems.Where(i => i.JobType == DownloadType.AudioExtraction))
+        {
+            var language = LanguageCodes.Normalize(audio.Language);
+            if (language is not null)
+            {
+                wanted.Add(language);
+            }
+        }
+
+        if (settings.SubtitleLanguageMode == SubtitleLanguageMode.AudioAndSelectedLanguages)
+        {
+            wanted.UnionWith(LanguageCodes.ParseList(settings.AdditionalSubtitleLanguages));
+        }
+
+        return wanted;
     }
 
     /// <summary>
@@ -822,7 +934,13 @@ public class SubscriptionProcessor : ISubscriptionProcessor
         }
 
         // Subtitle Item
-        if (downloadSubtitles)
+        // The stream's own subtitle tracks come first: where it lists any, MediathekView's single
+        // subtitle file is one of them (and for arte labeled with the wrong language), so it is left out.
+        var streamListsSubtitles = downloadSubtitles
+            && paths.MainType is FileType.Video or FileType.Strm
+            && await AddStreamSubtitlesAsync(subscription, downloadJob, item, videoUrl, paths.MainFilePath, tempVideoInfo.Language, cancellationToken).ConfigureAwait(false);
+
+        if (downloadSubtitles && !streamListsSubtitles)
         {
             foreach (var sub in item.SubtitleUrls)
             {
