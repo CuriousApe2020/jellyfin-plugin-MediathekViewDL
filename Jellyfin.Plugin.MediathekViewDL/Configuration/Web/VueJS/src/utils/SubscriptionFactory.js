@@ -59,6 +59,7 @@ export const SubscriptionFactory = {
       DetectCrossResultClearSpeech: defaults.AccessibilitySettings?.DetectCrossResultClearSpeech || false,
       AddClearSpeechToExistingEpisodes: defaults.AccessibilitySettings?.AddClearSpeechToExistingEpisodes || false,
       AllowSignLanguage: defaults.AccessibilitySettings?.AllowSignLanguage || false,
+      DownloadHearingImpairedSubtitles: defaults.AccessibilitySettings?.DownloadHearingImpairedSubtitles ?? true,
       RequiredAudioLanguage: defaults.AccessibilitySettings?.RequiredAudioLanguage || ''
     }
   })

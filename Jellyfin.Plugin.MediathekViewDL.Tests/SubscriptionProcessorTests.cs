@@ -1672,6 +1672,27 @@ namespace Jellyfin.Plugin.MediathekViewDL.Tests
         }
 
         [Fact]
+        public async Task GetJobsForSubscriptionAsync_ShouldLeaveOutHearingImpairedSubtitles_WhenSwitchedOffInAccessibility()
+        {
+            // Arrange
+            SetUpArteItemWithStreamSubtitles();
+            var subscription = new Subscription
+            {
+                Name = "Life on Mars",
+                Accessibility = new AccessibilitySettings { DownloadHearingImpairedSubtitles = false }
+            };
+
+            // Act
+            var jobs = await _processor.GetJobsForSubscriptionAsync(subscription, true, CancellationToken.None);
+
+            // Assert
+            var paths = Assert.Single(jobs).DownloadItems
+                .Where(d => d.JobType == DownloadType.SubtitleDownload)
+                .Select(d => d.DestinationPath);
+            Assert.Equal(new[] { "/tmp/Life on Mars.deu.forced.vtt" }, paths);
+        }
+
+        [Fact]
         public async Task GetJobsForSubscriptionAsync_ShouldNotReadStreamSubtitles_WhenSubtitlesAreOff()
         {
             // Arrange

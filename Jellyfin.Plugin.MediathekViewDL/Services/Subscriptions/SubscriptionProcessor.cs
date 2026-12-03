@@ -395,7 +395,8 @@ public class SubscriptionProcessor : ISubscriptionProcessor
         var basePath = Path.ChangeExtension(mainFilePath, null);
         foreach (var track in tracks)
         {
-            if (!wanted.Contains(track.LanguageCode))
+            if (!wanted.Contains(track.LanguageCode)
+                || (track.IsHearingImpaired && !subscription.Accessibility.DownloadHearingImpairedSubtitles))
             {
                 continue;
             }

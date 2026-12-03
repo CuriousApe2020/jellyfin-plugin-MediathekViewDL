@@ -109,6 +109,7 @@ const defDetectUndetectedClearSpeech = ref(false)
 const defDetectCrossResultClearSpeech = ref(false)
 const defAddClearSpeechToExistingEpisodes = ref(false)
 const defAllowSignLanguage = ref(false)
+const defDownloadHearingImpairedSubtitles = ref(true)
 const defRequiredAudioLanguage = ref('')
 
 // Maintenance
@@ -263,6 +264,7 @@ async function loadConfig() {
     defDetectCrossResultClearSpeech.value = defAccess.DetectCrossResultClearSpeech ?? false
     defAddClearSpeechToExistingEpisodes.value = defAccess.AddClearSpeechToExistingEpisodes ?? false
     defAllowSignLanguage.value = defAccess.AllowSignLanguage ?? false
+    defDownloadHearingImpairedSubtitles.value = defAccess.DownloadHearingImpairedSubtitles ?? true
     defRequiredAudioLanguage.value = defAccess.RequiredAudioLanguage ?? ''
 
   } catch (e) {
@@ -371,6 +373,7 @@ async function saveConfig() {
         DetectCrossResultClearSpeech: defDetectCrossResultClearSpeech.value,
         AddClearSpeechToExistingEpisodes: defAddClearSpeechToExistingEpisodes.value,
         AllowSignLanguage: defAllowSignLanguage.value,
+        DownloadHearingImpairedSubtitles: defDownloadHearingImpairedSubtitles.value,
         RequiredAudioLanguage: defRequiredAudioLanguage.value
       }
     }
@@ -786,7 +789,7 @@ onMounted(() => {
             <p class="field-desc">Entfernt die vom Sender eingebettete Tonspur-Bezeichnung (z.B. "Hessischer Rundfunk mp4toolbox 1.17.1"). Jellyfin erzeugt dann selbst eine saubere, übersetzte Bezeichnung aus Sprache, Codec und Kanälen. Betrifft auch die Hauptspur.</p>
           </div>
           <div class="sub-section-title">Untertitel-Sprachen</div>
-          <p class="field-desc">Gilt für die Untertitel, die der Sender im Stream selbst anbietet (z.B. arte mit mehreren Sprachen und Fassungen für Hörgeschädigte). Sie werden als eigene Dateien neben die Folge gelegt, z.B. <code>Folge.deu.sdh.vtt</code> oder <code>Folge.eng.forced.vtt</code>. Die eine Untertiteldatei, die MediathekView zu einer Sendung liefert, wird wie bisher geladen. Setzt voraus, dass "Untertitel herunterladen" in den Einstellungen an ist.</p>
+          <p class="field-desc">Gilt für die Untertitel, die der Sender im Stream selbst anbietet (z.B. arte mit mehreren Sprachen und Fassungen für Hörgeschädigte). Sie werden als eigene Dateien neben die Folge gelegt, z.B. <code>Folge.deu.vtt</code> oder <code>Folge.eng.forced.vtt</code>. Ob auch Untertitel für Gehörlose und Schwerhörige geladen werden, steht unter "Barrierefreiheit". Die eine Untertiteldatei, die MediathekView zu einer Sendung liefert, wird wie bisher geladen. Setzt voraus, dass "Untertitel herunterladen" in den Einstellungen an ist.</p>
           <div class="radio-field">
             <label><input v-model="defSubtitleLanguageMode" type="radio" :value="0"> Nur Untertitel zu den Tonspuren</label>
             <p class="field-desc">Untertitel in den Sprachen der heruntergeladenen Tonspuren - zur deutschen Hauptspur also deutsche, zu einer englischen Originalton-Spur englische.</p>
@@ -946,6 +949,10 @@ onMounted(() => {
           <div class="checkbox-field">
             <label><input v-model="defAllowSignLanguage" type="checkbox"> Gebärdensprache erlauben</label>
             <p class="field-desc">Lädt auch Inhalte mit Gebärdensprache herunter (sofern verfügbar).</p>
+          </div>
+          <div class="checkbox-field">
+            <label><input v-model="defDownloadHearingImpairedSubtitles" type="checkbox"> Untertitel für Gehörlose und Schwerhörige herunterladen</label>
+            <p class="field-desc">Bietet der Sender im Stream Untertitel für Gehörlose und Schwerhörige an (mit Geräuschen und Musik, z.B. bei arte), werden sie als <code>Folge.deu.sdh.vtt</code> neben die Folge gelegt. Welche Sprachen, legt "Untertitel-Sprachen" im Reiter "Download" fest. Bei arte ist das oft die einzige vollständige deutsche Untertitelspur.</p>
           </div>
           <div class="field">
             <label class="field-label">Nur wenn diese Tonspur verfügbar ist (ISO Code, z.B. 'eng', bei mehreren mit Komma getrennt)</label>

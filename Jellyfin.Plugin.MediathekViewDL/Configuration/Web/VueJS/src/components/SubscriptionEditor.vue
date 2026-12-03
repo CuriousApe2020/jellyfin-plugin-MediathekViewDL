@@ -113,6 +113,7 @@ watch(() => props.subscription, (newVal) => {
         copy.Metadata.UndefinedOriginalVersionHandling = toEnumValue(copy.Metadata.UndefinedOriginalVersionHandling, UNDEFINED_OV_HANDLING, 1)
         copy.Metadata.BackfillAudioLanguages = copy.Metadata.BackfillAudioLanguages ?? true
         copy.Accessibility.DownloadClearSpeech = copy.Accessibility.DownloadClearSpeech ?? false
+        copy.Accessibility.DownloadHearingImpairedSubtitles = copy.Accessibility.DownloadHearingImpairedSubtitles ?? true
         // Normalize quality settings for subscriptions created before the new options existed
         copy.Download.MinHeight = copy.Download.MinHeight ?? null
         copy.Download.MaxHeight = copy.Download.MaxHeight ?? null
@@ -421,7 +422,7 @@ function updateDate(target, field, value) {
                         <p class="field-desc">Entfernt die vom Sender eingebettete Tonspur-Bezeichnung (z.B. "Hessischer Rundfunk mp4toolbox 1.17.1"). Jellyfin erzeugt dann selbst eine saubere, in der Sprache des Benutzers übersetzte Bezeichnung aus Sprache, Codec und Kanälen. Betrifft auch die Hauptspur.</p>
                     </div>
                     <h4 class="section-title">Untertitel-Sprachen</h4>
-                    <p class="field-desc">Gilt für die Untertitel, die der Sender im Stream selbst anbietet (z.B. arte mit mehreren Sprachen und Fassungen für Hörgeschädigte). Sie werden als eigene Dateien neben die Folge gelegt, z.B. <code>Folge.deu.sdh.vtt</code> oder <code>Folge.eng.forced.vtt</code>. Die eine Untertiteldatei, die MediathekView zu einer Sendung liefert, wird wie bisher geladen. Setzt voraus, dass "Untertitel herunterladen" in den Einstellungen an ist.</p>
+                    <p class="field-desc">Gilt für die Untertitel, die der Sender im Stream selbst anbietet (z.B. arte mit mehreren Sprachen und Fassungen für Hörgeschädigte). Sie werden als eigene Dateien neben die Folge gelegt, z.B. <code>Folge.deu.vtt</code> oder <code>Folge.eng.forced.vtt</code>. Ob auch Untertitel für Gehörlose und Schwerhörige geladen werden, steht unter "Barrierefreiheit". Die eine Untertiteldatei, die MediathekView zu einer Sendung liefert, wird wie bisher geladen. Setzt voraus, dass "Untertitel herunterladen" in den Einstellungen an ist.</p>
                     <div class="radio-field">
                         <label>
                             <input v-model="editedSub.Download.SubtitleLanguageMode" type="radio" :value="0"> Nur Untertitel zu den Tonspuren
@@ -636,6 +637,12 @@ function updateDate(target, field, value) {
                             <input v-model="editedSub.Accessibility.AllowSignLanguage" type="checkbox"> Versionen mit Gebärdensprache herunterladen
                         </label>
                         <p class="field-desc">Lädt auch Inhalte mit Gebärdensprache herunter (sofern verfügbar).</p>
+                    </div>
+                    <div class="checkbox-field">
+                        <label>
+                            <input v-model="editedSub.Accessibility.DownloadHearingImpairedSubtitles" type="checkbox"> Untertitel für Gehörlose und Schwerhörige herunterladen
+                        </label>
+                        <p class="field-desc">Bietet der Sender im Stream Untertitel für Gehörlose und Schwerhörige an (mit Geräuschen und Musik, z.B. bei arte), werden sie als <code>Folge.deu.sdh.vtt</code> neben die Folge gelegt. Welche Sprachen, legt "Untertitel-Sprachen" im Reiter "Download" fest. Bei arte ist das oft die einzige vollständige deutsche Untertitelspur.</p>
                     </div>
                     <p class="field-desc">Der Filter "Nur wenn diese Tonspur verfügbar ist" steht im Reiter "Suche" unter den Suchanfragen.</p>
                 </div>

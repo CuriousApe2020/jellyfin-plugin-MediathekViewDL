@@ -34,7 +34,9 @@ changelog: >
   eigene Dateien geladen (Folge.deu.sdh.vtt, Folge.eng.forced.vtt ...).
   Neue Abo-Option "Untertitel-Sprachen" (auch als Abo-Standardwert): nur
   Untertitel zu den Tonspuren oder zusaetzlich bestimmte Sprachen, z.B.
-  immer Deutsch, falls vorhanden.
+  immer Deutsch, falls vorhanden. Untertitel fuer Gehoerlose und
+  Schwerhoerige (Folge.deu.sdh.vtt) lassen sich im Reiter
+  Barrierefreiheit abschalten.
 
   arte-Fassungen mit eingebrannten Untertiteln ("mit Untertitel",
   "Originalversion mit Untertitel") werden uebersprungen, wenn dieselbe
