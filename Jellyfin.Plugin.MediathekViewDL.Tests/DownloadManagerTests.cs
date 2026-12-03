@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
 using Jellyfin.Plugin.MediathekViewDL.Services.Downloading;
@@ -21,6 +22,7 @@ public class DownloadManagerTests
     private readonly Mock<INfoService> _nfoServiceMock;
     private readonly Mock<IFileDownloader> _fileDownloaderMock;
     private readonly Mock<IUrlValidationService> _validationServiceMock;
+    private readonly Mock<IHlsLiveStreamDetector> _liveStreamDetectorMock;
     private readonly DownloadManager _downloadManager;
 
     public DownloadManagerTests()
@@ -29,6 +31,7 @@ public class DownloadManagerTests
         _nfoServiceMock = new Mock<INfoService>();
         _fileDownloaderMock = new Mock<IFileDownloader>();
         _validationServiceMock = new Mock<IUrlValidationService>();
+        _liveStreamDetectorMock = new Mock<IHlsLiveStreamDetector>();
 
         var handler = _fileDownloaderMock.As<IDownloadHandler>();
         handler.Setup(h => h.CanHandle(It.IsAny<DownloadType>())).Returns(true);
@@ -43,7 +46,8 @@ public class DownloadManagerTests
             _loggerMock.Object,
             _nfoServiceMock.Object,
             new[] { handler.Object },
-            _validationServiceMock.Object);
+            _validationServiceMock.Object,
+            _liveStreamDetectorMock.Object);
     }
 
     private static DownloadJob CreateJob(string sourceUrl, string destPath, DownloadType type = DownloadType.SubtitleDownload, IReadOnlyList<string>? fallbackSourceUrls = null)
@@ -462,5 +466,149 @@ public class DownloadManagerTests
         {
             File.Delete(destPath);
         }
+    }
+
+    [Fact]
+    public async Task ExecuteJobAsync_ShouldUseTheOtherZdfHost_WhenTheFileIsGoneFromOneHost()
+    {
+        // Arrange: reproduces a real server log - the HD file had vanished from "nrodlzdf" while
+        // "rodlzdf" still served it under the same path, and the job fell back to 808k instead.
+        var destPath = Path.Combine(Path.GetTempPath(), $"test_{Guid.NewGuid():N}.tmp");
+        const string GoneHd = "https://nrodlzdf-a.akamaihd.net/de/zdf/26/12/film/1/film_a1a2_6660k_p37v17.mp4";
+        const string MirrorHd = "https://rodlzdf-a.akamaihd.net/de/zdf/26/12/film/1/film_a1a2_6660k_p37v17.mp4";
+        const string Low = "https://rodlzdf-a.akamaihd.net/de/zdf/26/12/film/1/film_a1a2_808k_p11v17.mp4";
+        var job = CreateJob(GoneHd, destPath, DownloadType.FFmpegDownload, new[] { Low });
+
+        _validationServiceMock
+            .Setup(s => s.ValidateUrlAsync(GoneHd, It.IsAny<CancellationToken>()))
+            .ReturnsAsync(false);
+        _validationServiceMock
+            .Setup(s => s.ValidateUrlAsync(MirrorHd, It.IsAny<CancellationToken>()))
+            .ReturnsAsync(true);
+        _validationServiceMock
+            .Setup(s => s.ValidateUrlAsync(Low, It.IsAny<CancellationToken>()))
+            .ReturnsAsync(true);
+
+        // Act
+        var result = await _downloadManager.ExecuteJobAsync(job, Mock.Of<IProgress<double>>(), CancellationToken.None);
+
+        // Assert
+        Assert.True(result.Success);
+        _fileDownloaderMock.As<IDownloadHandler>().Verify(
+            h => h.ExecuteAsync(
+                It.Is<DownloadItem>(i => i.SourceUrl == MirrorHd),
+                job,
+                It.IsAny<IProgress<double>>(),
+                It.IsAny<CancellationToken>()),
+            Times.Once());
+    }
+
+    [Fact]
+    public async Task ExecuteJobAsync_ShouldTryTheOtherZdfHostOfAFallback_BeforeTheNextLowerQuality()
+    {
+        // Arrange
+        var destPath = Path.Combine(Path.GetTempPath(), $"test_{Guid.NewGuid():N}.tmp");
+        const string GoneHd = "https://nrodlzdf-a.akamaihd.net/de/zdf/film_6660k_p37v17.mp4";
+        const string GoneSd = "https://nrodlzdf-a.akamaihd.net/de/zdf/film_3360k_p36v17.mp4";
+        const string MirrorSd = "https://rodlzdf-a.akamaihd.net/de/zdf/film_3360k_p36v17.mp4";
+        const string Low = "https://rodlzdf-a.akamaihd.net/de/zdf/film_808k_p11v17.mp4";
+        var job = CreateJob(GoneHd, destPath, DownloadType.FFmpegDownload, new[] { GoneSd, Low });
+
+        _validationServiceMock
+            .Setup(s => s.ValidateUrlAsync(It.IsAny<string>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(false);
+        _validationServiceMock
+            .Setup(s => s.ValidateUrlAsync(MirrorSd, It.IsAny<CancellationToken>()))
+            .ReturnsAsync(true);
+        _validationServiceMock
+            .Setup(s => s.ValidateUrlAsync(Low, It.IsAny<CancellationToken>()))
+            .ReturnsAsync(true);
+
+        // Act
+        var result = await _downloadManager.ExecuteJobAsync(job, Mock.Of<IProgress<double>>(), CancellationToken.None);
+
+        // Assert
+        Assert.True(result.Success);
+        Assert.Equal(MirrorSd, job.DownloadItems.First().SourceUrl);
+    }
+
+    [Fact]
+    public async Task ExecuteJobAsync_ShouldNotTryAnotherHost_WhenTheUrlIsNotOnZdf()
+    {
+        // Arrange
+        var destPath = Path.Combine(Path.GetTempPath(), $"test_{Guid.NewGuid():N}.tmp");
+        var job = CreateJob("https://ard.de/expired-hd.mp4", destPath, DownloadType.FFmpegDownload);
+
+        _validationServiceMock
+            .Setup(s => s.ValidateUrlAsync(It.IsAny<string>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(false);
+
+        // Act
+        var result = await _downloadManager.ExecuteJobAsync(job, Mock.Of<IProgress<double>>(), CancellationToken.None);
+
+        // Assert
+        Assert.False(result.Success);
+        _validationServiceMock.Verify(
+            s => s.ValidateUrlAsync(It.IsAny<string>(), It.IsAny<CancellationToken>()),
+            Times.Once());
+    }
+
+    [Fact]
+    public async Task ExecuteJobAsync_ShouldSkipTheWholeJobWithoutRecording_WhenTheVideoIsALiveStream()
+    {
+        // Arrange: reproduces a real server log - an event listed days before it aired pointed at
+        // the broadcaster's live stream, ffmpeg recorded it without end, and every job behind it
+        // in the (one-at-a-time) queue waited.
+        var videoPath = Path.Combine(Path.GetTempPath(), $"video_{Guid.NewGuid():N}.mkv");
+        var subtitlePath = Path.Combine(Path.GetTempPath(), $"subs_{Guid.NewGuid():N}.vtt");
+        const string LiveUrl = "https://wdr-event.ard-mcdn.de/wdr/event12/hls/de/master1080p5000.m3u8";
+        var job = CreateJob(LiveUrl, videoPath, DownloadType.FFmpegDownload);
+        job.DownloadItems.Add(new DownloadItem
+        {
+            SourceUrl = "https://ard.de/subs.vtt",
+            DestinationPath = subtitlePath,
+            JobType = DownloadType.SubtitleDownload
+        });
+
+        _validationServiceMock
+            .Setup(s => s.ValidateUrlAsync(It.IsAny<string>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(true);
+        _liveStreamDetectorMock
+            .Setup(d => d.IsLiveStreamAsync(LiveUrl, It.IsAny<CancellationToken>()))
+            .ReturnsAsync(true);
+
+        // Act
+        var result = await _downloadManager.ExecuteJobAsync(job, Mock.Of<IProgress<double>>(), CancellationToken.None);
+
+        // Assert
+        Assert.False(result.Success);
+        var itemResult = Assert.Single(result.ItemResults);
+        Assert.Contains("Livestream", itemResult.ErrorMessage, StringComparison.Ordinal);
+        _fileDownloaderMock.As<IDownloadHandler>().Verify(
+            h => h.ExecuteAsync(It.IsAny<DownloadItem>(), It.IsAny<DownloadJob>(),
+                It.IsAny<IProgress<double>>(), It.IsAny<CancellationToken>()),
+            Times.Never());
+        _nfoServiceMock.Verify(n => n.CreateNfo(It.IsAny<NfoDTO>()), Times.Never());
+    }
+
+    [Fact]
+    public async Task ExecuteJobAsync_ShouldNotCheckSubtitlesForLiveStreams()
+    {
+        // Arrange
+        var destPath = Path.Combine(Path.GetTempPath(), $"test_{Guid.NewGuid():N}.vtt");
+        var job = CreateJob("https://ard.de/subs.vtt", destPath, DownloadType.SubtitleDownload);
+
+        _validationServiceMock
+            .Setup(s => s.ValidateUrlAsync(It.IsAny<string>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(true);
+
+        // Act
+        var result = await _downloadManager.ExecuteJobAsync(job, Mock.Of<IProgress<double>>(), CancellationToken.None);
+
+        // Assert
+        Assert.True(result.Success);
+        _liveStreamDetectorMock.Verify(
+            d => d.IsLiveStreamAsync(It.IsAny<string>(), It.IsAny<CancellationToken>()),
+            Times.Never());
     }
 }

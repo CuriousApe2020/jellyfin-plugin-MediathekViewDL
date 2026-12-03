@@ -4,6 +4,7 @@ using System.IO;
 using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
+using Jellyfin.Plugin.MediathekViewDL.Services.Downloading.Clients;
 using Jellyfin.Plugin.MediathekViewDL.Services.Downloading.Handlers;
 using Jellyfin.Plugin.MediathekViewDL.Services.Downloading.Helpers;
 using Jellyfin.Plugin.MediathekViewDL.Services.Downloading.Models;
@@ -22,6 +23,7 @@ public class DownloadManager : IDownloadManager
     private readonly INfoService _nfoService;
     private readonly IEnumerable<IDownloadHandler> _downloadHandlers;
     private readonly IUrlValidationService _urlValidationService;
+    private readonly IHlsLiveStreamDetector _liveStreamDetector;
 
     /// <summary>
     /// Initializes a new instance of the <see cref="DownloadManager"/> class.
@@ -30,16 +32,19 @@ public class DownloadManager : IDownloadManager
     /// <param name="nfoService">The NFO service.</param>
     /// <param name="downloadHandlers">The download handlers.</param>
     /// <param name="urlValidationService">The URL validation service.</param>
+    /// <param name="liveStreamDetector">Tells HLS recordings apart from live streams.</param>
     public DownloadManager(
         ILogger<DownloadManager> logger,
         INfoService nfoService,
         IEnumerable<IDownloadHandler> downloadHandlers,
-        IUrlValidationService urlValidationService)
+        IUrlValidationService urlValidationService,
+        IHlsLiveStreamDetector liveStreamDetector)
     {
         _logger = logger;
         _nfoService = nfoService;
         _downloadHandlers = downloadHandlers;
         _urlValidationService = urlValidationService;
+        _liveStreamDetector = liveStreamDetector;
     }
 
     /// <summary>
@@ -55,6 +60,7 @@ public class DownloadManager : IDownloadManager
         var overallSuccess = true;
         var cancelled = false;
         var notWritable = false;
+        var liveStream = false;
         var itemResults = new List<DownloadItemResult>();
 
         foreach (var item in job.DownloadItems)
@@ -94,6 +100,13 @@ public class DownloadManager : IDownloadManager
                         ErrorMessage = $"Ungültige URL: {item.SourceUrl}"
                     });
                     continue;
+                }
+
+                if (await IsLiveStreamAsync(item, cancellationToken).ConfigureAwait(false))
+                {
+                    liveStream = true;
+                    itemResults.Add(ReportLiveStream(job, item));
+                    break;
                 }
             }
             catch (OperationCanceledException)
@@ -234,7 +247,7 @@ public class DownloadManager : IDownloadManager
             cancellationToken.ThrowIfCancellationRequested();
         }
 
-        if (notWritable)
+        if (notWritable || liveStream)
         {
             overallSuccess = false;
         }
@@ -243,6 +256,43 @@ public class DownloadManager : IDownloadManager
         {
             Success = overallSuccess,
             ItemResults = itemResults
+        };
+    }
+
+    /// <summary>
+    /// Checks whether a media item's (already validated) URL is a live stream. Only items that run
+    /// through FFmpeg are checked: a live stream there is recorded without end and blocks every job
+    /// queued behind it, while subtitles and .strm files are plain, short requests.
+    /// </summary>
+    private async Task<bool> IsLiveStreamAsync(DownloadItem item, CancellationToken cancellationToken)
+    {
+        if (item.JobType != DownloadType.FFmpegDownload && item.JobType != DownloadType.AudioExtraction)
+        {
+            return false;
+        }
+
+        return await _liveStreamDetector.IsLiveStreamAsync(item.SourceUrl, cancellationToken).ConfigureAwait(false);
+    }
+
+    /// <summary>
+    /// Logs a live stream as a single line and builds the item result for it. The caller aborts the
+    /// rest of the job: the subtitles and metadata belong to a recording that does not exist yet.
+    /// Nothing is recorded in the download history for a failed job, so the next subscription run
+    /// tries again - by then the broadcast has usually aired and MediathekView lists the recording.
+    /// </summary>
+    private DownloadItemResult ReportLiveStream(DownloadJob job, DownloadItem item)
+    {
+        _logger.LogInformation(
+            "'{Url}' for '{Title}' is a live stream, not a recording - skipping it for now. The next subscription run will try again; once the broadcast has aired, MediathekView usually lists the recording instead.",
+            item.SourceUrl,
+            job.Title);
+
+        return new DownloadItemResult
+        {
+            DestinationPath = item.DestinationPath,
+            JobType = item.JobType,
+            Success = false,
+            ErrorMessage = "Livestream statt Aufzeichnung - übersprungen, wird beim nächsten Abo-Lauf erneut versucht."
         };
     }
 
@@ -302,21 +352,38 @@ public class DownloadManager : IDownloadManager
             return true;
         }
 
+        // Same file, same quality, other ZDF host: tried before any lower quality.
+        var mirrorUrl = await TryValidateZdfMirrorAsync(deadUrl, cancellationToken).ConfigureAwait(false);
+        if (mirrorUrl is not null)
+        {
+            _logger.LogInformation(
+                "'{DeadUrl}' for '{Path}' is gone, but ZDF's other server still has the same file - using '{MirrorUrl}'.",
+                deadUrl,
+                item.DestinationPath,
+                mirrorUrl);
+            item.SourceUrl = mirrorUrl;
+            return true;
+        }
+
         if (item.FallbackSourceUrls is not { Count: > 0 })
         {
             return false;
         }
 
-        foreach (var fallbackUrl in item.FallbackSourceUrls)
+        foreach (var candidateUrl in item.FallbackSourceUrls)
         {
             cancellationToken.ThrowIfCancellationRequested();
 
-            if (string.IsNullOrWhiteSpace(fallbackUrl) || fallbackUrl == deadUrl)
+            if (string.IsNullOrWhiteSpace(candidateUrl) || candidateUrl == deadUrl)
             {
                 continue;
             }
 
-            if (await ValidateCandidateAsync(fallbackUrl, cancellationToken).ConfigureAwait(false))
+            var fallbackUrl = await ValidateCandidateAsync(candidateUrl, cancellationToken).ConfigureAwait(false)
+                ? candidateUrl
+                : await TryValidateZdfMirrorAsync(candidateUrl, cancellationToken).ConfigureAwait(false);
+
+            if (fallbackUrl is not null)
             {
                 _logger.LogWarning(
                     "URL for '{Path}' expired while queued ('{DeadUrl}' - originally valid at discovery time). Falling back to '{FallbackUrl}'.",
@@ -329,6 +396,20 @@ public class DownloadManager : IDownloadManager
         }
 
         return false;
+    }
+
+    /// <summary>
+    /// Validates <paramref name="url"/> on ZDF's other download host, if it is on one.
+    /// </summary>
+    /// <returns>The working URL on the other host, or <c>null</c>.</returns>
+    private async Task<string?> TryValidateZdfMirrorAsync(string url, CancellationToken cancellationToken)
+    {
+        if (!ZdfMirrorHost.TryGetMirrorUrl(url, out var mirrorUrl) || mirrorUrl is null)
+        {
+            return null;
+        }
+
+        return await ValidateCandidateAsync(mirrorUrl, cancellationToken).ConfigureAwait(false) ? mirrorUrl : null;
     }
 
     /// <summary>
