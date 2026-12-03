@@ -422,7 +422,7 @@ function updateDate(target, field, value) {
                         <p class="field-desc">Entfernt die vom Sender eingebettete Tonspur-Bezeichnung (z.B. "Hessischer Rundfunk mp4toolbox 1.17.1"). Jellyfin erzeugt dann selbst eine saubere, in der Sprache des Benutzers übersetzte Bezeichnung aus Sprache, Codec und Kanälen. Betrifft auch die Hauptspur.</p>
                     </div>
                     <h4 class="section-title">Untertitel-Sprachen</h4>
-                    <p class="field-desc">Gilt für die Untertitel, die der Sender im Stream selbst anbietet (z.B. arte mit mehreren Sprachen und Fassungen für Hörgeschädigte). Sie werden als eigene Dateien neben die Folge gelegt, z.B. <code>Folge.deu.vtt</code> oder <code>Folge.eng.forced.vtt</code>. Ob auch Untertitel für Gehörlose und Schwerhörige geladen werden, steht unter "Barrierefreiheit". Die eine Untertiteldatei, die MediathekView zu einer Sendung liefert, wird wie bisher geladen. Setzt voraus, dass "Untertitel herunterladen" in den Einstellungen an ist.</p>
+                    <p class="field-desc">Gilt für alle Untertitel, deren Sprache bekannt ist: die Spuren im Stream (z.B. arte), alle Untertitel, die ARD zu einer Sendung führt, und ZDF-Untertitel. Sie werden als eigene Dateien neben die Folge gelegt, z.B. <code>Folge.deu.vtt</code> oder <code>Folge.eng.forced.vtt</code>. Ob auch Untertitel für Gehörlose und Schwerhörige geladen werden, steht unter "Barrierefreiheit". Untertitel anderer Sender, die nichts über sich verraten, werden wie bisher immer geladen. Setzt voraus, dass "Untertitel herunterladen" in den Einstellungen an ist.</p>
                     <div class="radio-field">
                         <label>
                             <input v-model="editedSub.Download.SubtitleLanguageMode" type="radio" :value="0"> Nur Untertitel zu den Tonspuren
@@ -642,7 +642,7 @@ function updateDate(target, field, value) {
                         <label>
                             <input v-model="editedSub.Accessibility.DownloadHearingImpairedSubtitles" type="checkbox"> Untertitel für Gehörlose und Schwerhörige herunterladen
                         </label>
-                        <p class="field-desc">Bietet der Sender im Stream Untertitel für Gehörlose und Schwerhörige an (mit Geräuschen und Musik, z.B. bei arte), werden sie als <code>Folge.deu.sdh.vtt</code> neben die Folge gelegt. Welche Sprachen, legt "Untertitel-Sprachen" im Reiter "Download" fest. Bei arte ist das oft die einzige vollständige deutsche Untertitelspur.</p>
+                        <p class="field-desc">Untertitel mit Geräuschen und Musik, als <code>Folge.deu.sdh.vtt</code> neben der Folge. Erkannt bei arte, ARD ("closed-captions") und ZDF (bei ZDF sind praktisch alle Untertitel so gekennzeichnet). Welche Sprachen, legt "Untertitel-Sprachen" im Reiter "Download" fest. Ausgeschaltet fehlen bei ZDF und oft bei arte also die deutschen Untertitel ganz.</p>
                     </div>
                     <p class="field-desc">Der Filter "Nur wenn diese Tonspur verfügbar ist" steht im Reiter "Suche" unter den Suchanfragen.</p>
                 </div>

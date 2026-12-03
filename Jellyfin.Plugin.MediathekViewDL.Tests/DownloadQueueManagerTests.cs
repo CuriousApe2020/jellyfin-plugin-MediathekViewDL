@@ -243,6 +243,14 @@ public class DownloadQueueManagerTests : IDisposable
             TimeSpan.FromSeconds(10),
             "download B finished");
 
+        // The status flips to Finished before the history is written and the scan is queued, so
+        // wait for the scan itself instead of checking the instant the status changed - under load
+        // that check could run first and fail although the scan followed a moment later.
+        await WaitForConditionAsync(
+            () => _libraryManagerMock.Invocations.Any(i => i.Method.Name == nameof(ILibraryManager.QueueLibraryScan)),
+            TimeSpan.FromSeconds(10),
+            "library scan queued");
+
         // Assert — the scan is triggered exactly once, after all running downloads finished.
         _libraryManagerMock.Verify(l => l.QueueLibraryScan(), Times.Once);
     }

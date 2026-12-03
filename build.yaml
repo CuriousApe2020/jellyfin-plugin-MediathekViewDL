@@ -28,10 +28,14 @@ changelog: >
   niedrigere Qualitaet ausgewichen. Jetzt wird zuerst der andere Server
   versucht.
 
-  Neu: Untertitel aus dem Stream. arte bietet je Sendung mehrere
-  Untertitelspuren an (z.B. Deutsch fuer Hoergeschaedigte, Franzoesisch,
-  Polnisch); bisher kam davon hoechstens eine an. Jetzt werden sie als
-  eigene Dateien geladen (Folge.deu.sdh.vtt, Folge.eng.forced.vtt ...).
+  Neu: alle Untertitel mit Sprache und Art. arte bietet je Sendung
+  mehrere Untertitelspuren im Stream an (z.B. Deutsch fuer
+  Hoergeschaedigte, Franzoesisch, Polnisch), ARD fuehrt oft mehrere
+  Untertitel (normal, fuer Hoergeschaedigte, erzwungen); ueber
+  MediathekView kam davon hoechstens einer an, ohne Angabe der Art. Jetzt
+  werden sie als eigene Dateien geladen (Folge.deu.vtt, Folge.deu.sdh.vtt,
+  Folge.eng.forced.vtt ...). ZDF-Untertitel fuer Hoergeschaedigte heissen
+  jetzt Folge.deu.sdh.vtt.
   Neue Abo-Option "Untertitel-Sprachen" (auch als Abo-Standardwert): nur
   Untertitel zu den Tonspuren oder zusaetzlich bestimmte Sprachen, z.B.
   immer Deutsch, falls vorhanden. Untertitel fuer Gehoerlose und

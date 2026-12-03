@@ -19,5 +19,5 @@ public sealed record HlsSubtitleTrack(
     /// Gets the file name part that tells Jellyfin the language and kind of the track, e.g.
     /// <c>deu</c>, <c>deu.sdh</c> or <c>eng.forced</c>.
     /// </summary>
-    public string FileNameTag => LanguageCode + (IsForced ? ".forced" : IsHearingImpaired ? ".sdh" : string.Empty);
+    public string FileNameTag => SubtitleFileNames.Tag(LanguageCode, IsForced, IsHearingImpaired);
 }

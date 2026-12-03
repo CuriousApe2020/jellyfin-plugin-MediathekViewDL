@@ -37,6 +37,7 @@ namespace Jellyfin.Plugin.MediathekViewDL.Tests
         private readonly Mock<IDownloadHistoryRepository> _downloadHistoryRepositoryMock;
         private readonly Mock<IConfigurationProvider> _configurationProviderMock;
         private readonly Mock<IHlsSubtitleTrackReader> _subtitleTrackReaderMock = new();
+        private readonly Mock<IArdSubtitleTrackReader> _ardSubtitleTrackReaderMock = new();
         private readonly Mock<IDownloadQueueManager> _downloadQueueManagerMock;
         private readonly Mock<IOriginalVersionLanguageResolver> _originalVersionLanguageResolverMock;
         private readonly Mock<IUndefinedAudioLanguageBackfill> _undefinedAudioLanguageBackfillMock;
@@ -71,6 +72,9 @@ namespace Jellyfin.Plugin.MediathekViewDL.Tests
             _subtitleTrackReaderMock
                 .Setup(x => x.GetSubtitleTracksAsync(It.IsAny<string>(), It.IsAny<CancellationToken>()))
                 .ReturnsAsync(Array.Empty<HlsSubtitleTrack>());
+            _ardSubtitleTrackReaderMock
+                .Setup(x => x.GetSubtitleTracksAsync(It.IsAny<string?>(), It.IsAny<CancellationToken>()))
+                .ReturnsAsync(Array.Empty<ArdSubtitleTrack>());
 
             _qualitySelector = CreateQualitySelector(_ffmpegServiceMock);
 
@@ -87,7 +91,8 @@ namespace Jellyfin.Plugin.MediathekViewDL.Tests
                 _originalVersionLanguageResolverMock.Object,
                 _undefinedAudioLanguageBackfillMock.Object,
                 _qualitySelector,
-                _subtitleTrackReaderMock.Object
+                _subtitleTrackReaderMock.Object,
+                _ardSubtitleTrackReaderMock.Object
             );
         }
 
@@ -1707,6 +1712,112 @@ namespace Jellyfin.Plugin.MediathekViewDL.Tests
             _subtitleTrackReaderMock.Verify(
                 x => x.GetSubtitleTracksAsync(It.IsAny<string>(), It.IsAny<CancellationToken>()),
                 Times.Never());
+        }
+
+        private void SetUpItemWithMediathekViewSubtitle(string subtitleUrl, string website)
+        {
+            var item = new ResultItem
+            {
+                Id = "sub-1",
+                Title = "Film",
+                UrlVideo = "https://media.example/film.mp4",
+                UrlSubtitle = subtitleUrl,
+                UrlWebsite = website
+            };
+            _apiClientMock.Setup(x => x.SearchAsync(It.IsAny<ApiQueryDto>(), It.IsAny<CancellationToken>()))
+                .ReturnsAsync(new ResultChannels
+                {
+                    Results = new Collection<ResultItem> { item },
+                    QueryInfo = new QueryInfo { TotalResults = 1 }
+                }.ToDto(new ApiQueryDto(), false));
+            _videoParserMock.Setup(x => x.ParseVideoInfo(It.IsAny<string>(), It.IsAny<string>(), It.IsAny<string>()))
+                .Returns(new VideoInfo { Title = "Film", Language = "deu" });
+            _fileNameBuilderServiceMock
+                .Setup(x => x.GenerateDownloadPaths(It.IsAny<VideoInfo>(), It.IsAny<Subscription>(), It.IsAny<DownloadContext>(), It.IsAny<FileType?>()))
+                .Returns(new DownloadPaths { DirectoryPath = "/tmp", MainFilePath = "/tmp/Film.mkv", SubtitleFilePath = "/tmp/Film.deu.ttml" });
+        }
+
+        private static string[] SubtitlePaths(List<DownloadJob> jobs) => Assert.Single(jobs).DownloadItems
+            .Where(d => d.JobType == DownloadType.SubtitleDownload)
+            .Select(d => d.DestinationPath)
+            .OrderBy(p => p, StringComparer.Ordinal)
+            .ToArray();
+
+        [Fact]
+        public async Task GetJobsForSubscriptionAsync_ShouldNameZdfSubtitlesForTheHardOfHearing_AsSdh()
+        {
+            // Arrange
+            SetUpItemWithMediathekViewSubtitle(
+                "https://utstreaming.zdf.de/mtt/zdf/26/12/film/3/F1055381_hoh_deu_Film_080413.xml",
+                "https://www.zdf.de/filme/film-100.html");
+            var subscription = new Subscription { Name = "Filme" };
+
+            // Act
+            var jobs = await _processor.GetJobsForSubscriptionAsync(subscription, true, CancellationToken.None);
+
+            // Assert
+            Assert.Equal(new[] { "/tmp/Film.deu.sdh.ttml", "/tmp/Film.deu.sdh.vtt" }, SubtitlePaths(jobs));
+        }
+
+        [Fact]
+        public async Task GetJobsForSubscriptionAsync_ShouldLeaveOutZdfSubtitlesForTheHardOfHearing_WhenSwitchedOff()
+        {
+            // Arrange
+            SetUpItemWithMediathekViewSubtitle(
+                "https://utstreaming.zdf.de/mtt/zdf/26/12/film/3/F1055381_hoh_deu_Film_080413.xml",
+                "https://www.zdf.de/filme/film-100.html");
+            var subscription = new Subscription
+            {
+                Name = "Filme",
+                Accessibility = new AccessibilitySettings { DownloadHearingImpairedSubtitles = false }
+            };
+
+            // Act
+            var jobs = await _processor.GetJobsForSubscriptionAsync(subscription, true, CancellationToken.None);
+
+            // Assert
+            Assert.Empty(SubtitlePaths(jobs));
+        }
+
+        [Fact]
+        public async Task GetJobsForSubscriptionAsync_ShouldTakeEveryArdSubtitleTrack_WithItsKind()
+        {
+            // Arrange: MediathekView passes on only ARD's first subtitle entry; the page-gateway has them all.
+            const string Page = "https://www.ardmediathek.de/video/film/Y3JpZDovL2FydGUudHYvcHVibGljYXRpb24vMTM0NDM5LTAwMC1B";
+            SetUpItemWithMediathekViewSubtitle("https://api.ardmediathek.de/player-service/subtitle/ebutt/urn:ard:subtitle:c3", Page);
+            _ardSubtitleTrackReaderMock
+                .Setup(x => x.GetSubtitleTracksAsync(Page, It.IsAny<CancellationToken>()))
+                .ReturnsAsync(new[]
+                {
+                    new ArdSubtitleTrack("deu", false, false, "https://api.ardmediathek.de/player-service/subtitle/webvtt/urn:ard:subtitle:a1.vtt"),
+                    new ArdSubtitleTrack("deu", true, false, "https://api.ardmediathek.de/player-service/subtitle/ebutt/urn:ard:subtitle:c3"),
+                    new ArdSubtitleTrack("fra", false, false, "https://api.ardmediathek.de/player-service/subtitle/webvtt/urn:ard:subtitle:f4.vtt"),
+                });
+            var subscription = new Subscription { Name = "Filme" };
+
+            // Act
+            var jobs = await _processor.GetJobsForSubscriptionAsync(subscription, true, CancellationToken.None);
+
+            // Assert
+            Assert.Equal(new[] { "/tmp/Film.deu.forced.ttml", "/tmp/Film.deu.vtt" }, SubtitlePaths(jobs));
+        }
+
+        [Fact]
+        public async Task GetJobsForSubscriptionAsync_ShouldKeepAnUnmarkedSubtitle_AsBefore()
+        {
+            // Arrange: a broadcaster that tells nothing about its subtitle - still downloaded, old name.
+            SetUpItemWithMediathekViewSubtitle("https://www.kika.de/sub/film.xml", "https://www.kika.de/film");
+            var subscription = new Subscription
+            {
+                Name = "Filme",
+                Accessibility = new AccessibilitySettings { DownloadHearingImpairedSubtitles = false }
+            };
+
+            // Act
+            var jobs = await _processor.GetJobsForSubscriptionAsync(subscription, true, CancellationToken.None);
+
+            // Assert
+            Assert.Contains("/tmp/Film.deu.ttml", SubtitlePaths(jobs));
         }
 
         [Fact]
