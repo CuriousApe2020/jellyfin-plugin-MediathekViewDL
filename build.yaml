@@ -28,10 +28,6 @@ changelog: >
   niedrigere Qualitaet ausgewichen. Jetzt wird zuerst der andere Server
   versucht.
 
-  Neu: Abo-Option "Keine zukuenftigen Ausstrahlungen" (Reiter Suche) -
-  schaltet die Suche in zukuenftigen Ausstrahlungen nur fuer dieses Abo
-  ab, z.B. fuer Sport.
-
   Zuvor in 0.0.0.37:
   Achtung: ab dieser Version ist Jellyfin 12 Voraussetzung. Der Fork ist
   auf den aktuellen Stand des Original-Plugins gebracht (Jellyfin 12,

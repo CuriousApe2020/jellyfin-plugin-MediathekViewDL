@@ -159,7 +159,6 @@ Das Herzstück des Plugins. Hier definieren Sie, was regelmäßig gesucht wird.
 | **Download-Pfad** | Überschreibt den globalen Standard-Download-Pfad nur für dieses Abo. |
 | **Min. / Max. Dauer** | Filtert Ergebnisse anhand der Dauer (in Minuten). |
 | **Min. / Max. Datum** | Filtert Ergebnisse anhand des Sendedatums. |
-| **Keine zukünftigen Ausstrahlungen** | Sucht für dieses Abo keine Sendungen, die noch nicht gelaufen sind - auch wenn *Suche in zukünftigen Ausstrahlungen* in den Einstellungen an ist. Gedacht für Sport und andere Live-Übertragungen, die Tage vorher nur mit einem Livestream gelistet werden. |
 | **Nur Serien herunterladen** | Lädt nur Inhalte, bei denen Staffel und Episode (SxxExx) erkannt wurden (`EnforceSeriesParsing`). |
 | **Absolute Nummerierung erlauben** | Erlaubt Episoden wie "Episode 5" statt "S01E05". (Nur aktiv wenn "Nur Serien" aktiv). |
 | **Metadaten (.nfo) erstellen** | Generiert NFO-Dateien mit Beschreibungen und Tags für Jellyfin/Kodi. |

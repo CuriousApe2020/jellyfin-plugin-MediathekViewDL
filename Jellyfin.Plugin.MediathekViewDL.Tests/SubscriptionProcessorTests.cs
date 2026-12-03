@@ -134,44 +134,6 @@ namespace Jellyfin.Plugin.MediathekViewDL.Tests
             Assert.Equal("http://test.com/video.mp4", job.DownloadItems.First().SourceUrl);
         }
 
-        [Theory]
-        [InlineData(true, false, true)]
-        [InlineData(true, true, false)]
-        [InlineData(false, false, false)]
-        [InlineData(false, true, false)]
-        public async Task GetJobsForSubscriptionAsync_ShouldAskForFutureBroadcasts_OnlyWhenGloballyOnAndNotExcludedBySubscription(
-            bool searchInFutureBroadcasts,
-            bool excludeFutureBroadcasts,
-            bool expectedFuture)
-        {
-            // Arrange
-            _configurationProviderMock
-                .Setup(x => x.Configuration)
-                .Returns(new PluginConfiguration { Search = new SearchOptions { SearchInFutureBroadcasts = searchInFutureBroadcasts } });
-            var subscription = new Subscription
-            {
-                Name = "Sport",
-                Search = new SearchSettings { ExcludeFutureBroadcasts = excludeFutureBroadcasts }
-            };
-
-            ApiQueryDto? capturedQuery = null;
-            _apiClientMock
-                .Setup(x => x.SearchAsync(It.IsAny<ApiQueryDto>(), It.IsAny<CancellationToken>()))
-                .Callback<ApiQueryDto, CancellationToken>((query, _) => capturedQuery = query)
-                .ReturnsAsync(new ResultChannels
-                {
-                    Results = new Collection<ResultItem>(),
-                    QueryInfo = new QueryInfo { TotalResults = 0 }
-                }.ToDto(new ApiQueryDto(), false));
-
-            // Act
-            await _processor.GetJobsForSubscriptionAsync(subscription, false, CancellationToken.None);
-
-            // Assert
-            Assert.NotNull(capturedQuery);
-            Assert.Equal(expectedFuture, capturedQuery!.Future);
-        }
-
         [Fact]
         public async Task GetJobsForSubscriptionAsync_ShouldNotDetectSecondaryAudio_WhenDisabled()
         {
