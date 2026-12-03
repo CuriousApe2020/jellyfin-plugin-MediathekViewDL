@@ -1,13 +1,10 @@
 using System;
 using System.IO;
 using System.Net.Http;
-using Jellyfin.Plugin.MediathekViewDL.Api;
-using Jellyfin.Plugin.MediathekViewDL.Api.External;
 using Jellyfin.Plugin.MediathekViewDL.Channels;
 using Jellyfin.Plugin.MediathekViewDL.CuriousApe2020Fork.Configuration;
 using Jellyfin.Plugin.MediathekViewDL.Data;
 using Jellyfin.Plugin.MediathekViewDL.Services;
-using Jellyfin.Plugin.MediathekViewDL.Services.Adoption;
 using Jellyfin.Plugin.MediathekViewDL.Services.Downloading;
 using Jellyfin.Plugin.MediathekViewDL.Services.Downloading.Clients;
 using Jellyfin.Plugin.MediathekViewDL.Services.Downloading.Handlers;
@@ -20,8 +17,11 @@ using MediaBrowser.Controller;
 using MediaBrowser.Controller.Channels;
 using MediaBrowser.Controller.LiveTv;
 using MediaBrowser.Controller.Plugins;
+using MediathekView.Api;
+using MediathekView.Api.External;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Options;
 
 namespace Jellyfin.Plugin.MediathekViewDL
 {
@@ -36,14 +36,15 @@ namespace Jellyfin.Plugin.MediathekViewDL
             // Register a named client for FileDownloader
             serviceCollection.AddHttpClient("FileDownloaderClient");
 
-            // Register the typed client for API. Named explicitly (rather than the parameterless
-            // overload, which derives the HttpClientFactory registration name from just the simple
-            // type name "IMediathekViewApiClient") so this doesn't collide with the upstream plugin's
-            // identically-named-but-different-assembly interface when both are installed side by
-            // side: AddHttpClient<TClient,...>() reserves that name for the TClient *type*, and two
-            // distinct assemblies both owning a type called "IMediathekViewApiClient" trips
-            // HttpClientFactory's "name already bound to a different type" check, throwing during
-            // plugin service registration for whichever plugin registers second.
+            // Register the typed client for API with live configuration. Named explicitly (rather than
+            // the parameterless overload, which derives the HttpClientFactory registration name from
+            // just the simple type name "IMediathekViewApiClient") so this doesn't collide with the
+            // upstream plugin's identically-named-but-different-assembly interface when both are
+            // installed side by side: AddHttpClient<TClient,...>() reserves that name for the TClient
+            // *type*, and two distinct assemblies both owning a type called "IMediathekViewApiClient"
+            // trips HttpClientFactory's "name already bound to a different type" check, throwing
+            // during plugin service registration for whichever plugin registers second.
+            serviceCollection.AddSingleton<IOptionsMonitor<MediathekViewApiClientOptions>, MediathekViewApiClientOptionsMonitor>();
             serviceCollection.AddHttpClient<IMediathekViewApiClient, MediathekViewApiClient>("MediathekViewDLFork.MediathekViewApiClient");
 
             // Register a typed client per broadcaster-specific original-version language resolver
@@ -53,6 +54,10 @@ namespace Jellyfin.Plugin.MediathekViewDL
             serviceCollection.AddHttpClient<IBroadcasterOriginalVersionLanguageResolver, ArdOriginalVersionLanguageResolver>("MediathekViewDLFork.ArdOriginalVersionLanguageResolver");
             serviceCollection.AddHttpClient<IBroadcasterOriginalVersionLanguageResolver, ArteOriginalVersionLanguageResolver>("MediathekViewDLFork.ArteOriginalVersionLanguageResolver");
             serviceCollection.AddTransient<IOriginalVersionLanguageResolver, OriginalVersionLanguageResolver>();
+
+            // One store for the whole server: the resolver above is transient, and an answer is only
+            // worth remembering if the next subscription run sees it.
+            serviceCollection.AddSingleton(_ => new OriginalVersionLanguageCache(TimeProvider.System));
 
             // Database
             serviceCollection.AddDbContext<MediathekViewDlDbContext>(options =>
@@ -78,12 +83,11 @@ namespace Jellyfin.Plugin.MediathekViewDL
             serviceCollection.AddSingleton<IFileNameBuilderService, FileNameBuilderService>();
             serviceCollection.AddSingleton<ILocalMediaScanner, LocalMediaScanner>();
             serviceCollection.AddSingleton<IUndefinedAudioLanguageBackfill, UndefinedAudioLanguageBackfill>();
-            serviceCollection.AddTransient<ITempMetadataCache, TempMetadataCache>();
             // IMediathekViewApiClient is already registered via AddHttpClient above
             serviceCollection.AddTransient<IFFmpegService, FFmpegService>();
             serviceCollection.AddTransient<IFileDownloader, FileDownloader>();
+            serviceCollection.AddTransient<IVideoQualitySelector, VideoQualitySelector>();
             serviceCollection.AddTransient<ISubscriptionProcessor, SubscriptionProcessor>();
-            serviceCollection.AddTransient<IFileAdoptionService, FileAdoptionService>();
 
             // Live TV
             serviceCollection.AddSingleton<ITunerHost, LiveTv.ZappTunerHost>();
@@ -100,7 +104,7 @@ namespace Jellyfin.Plugin.MediathekViewDL
 
             serviceCollection.AddTransient<IDownloadManager, DownloadManager>();
             serviceCollection.AddSingleton<IDownloadQueueManager, DownloadQueueManager>();
-            serviceCollection.AddSingleton<IStrmValidationService, StrmValidationService>();
+            serviceCollection.AddSingleton<IUrlValidationService, UrlValidationService>();
             serviceCollection.AddTransient<INfoService, NfoService>();
         }
     }

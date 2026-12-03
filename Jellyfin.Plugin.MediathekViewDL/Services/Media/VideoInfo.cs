@@ -31,9 +31,24 @@ public record VideoInfo
     public string Topic { get; set; } = string.Empty;
 
     /// <summary>
-    /// Gets or sets the detected 3-letter ISO language code (e.g., 'deu', 'eng').
+    /// Gets or sets the detected 3-letter ISO language code (e.g., 'deu', 'eng'), or "und" when the
+    /// item announced an original version whose language nothing has named yet.
     /// </summary>
     public string Language { get; set; } = "deu";
+
+    /// <summary>
+    /// Gets or sets a value indicating whether the title announced this as an original version
+    /// ("OV", "OmU", "Originalversion", ...).
+    /// </summary>
+    /// <remarks>
+    /// Kept separately from <see cref="Language"/> because the two answer different questions, and
+    /// conflating them is what made original-version handling fragile: once a broadcaster lookup or
+    /// a configured fallback fills the language in, <see cref="Language"/> holds a real code and
+    /// the fact that this item is the original version would otherwise be lost. Callers that need
+    /// "is this the original version" should read this flag; callers that need "do we know the
+    /// language" should keep using <see cref="OriginalVersionLanguagePolicy.IsUndefined"/>.
+    /// </remarks>
+    public bool IsOriginalVersion { get; set; }
 
     /// <summary>
     /// Gets or sets a value indicating whether the content represents an episode of a show.

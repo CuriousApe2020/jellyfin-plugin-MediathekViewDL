@@ -7,18 +7,18 @@ using System.Linq;
 using System.Runtime.CompilerServices;
 using System.Threading;
 using System.Threading.Tasks;
-using Jellyfin.Plugin.MediathekViewDL.Api.External;
-using Jellyfin.Plugin.MediathekViewDL.Api.Models;
 using Jellyfin.Plugin.MediathekViewDL.CuriousApe2020Fork.Configuration;
 using Jellyfin.Plugin.MediathekViewDL.CuriousApe2020Fork.Configuration.SubscriptionSettings;
 using Jellyfin.Plugin.MediathekViewDL.Data;
-using Jellyfin.Plugin.MediathekViewDL.Exceptions.ExternalApi;
 using Jellyfin.Plugin.MediathekViewDL.Services.Downloading.Clients;
 using Jellyfin.Plugin.MediathekViewDL.Services.Downloading.Models;
 using Jellyfin.Plugin.MediathekViewDL.Services.Downloading.Queue;
 using Jellyfin.Plugin.MediathekViewDL.Services.Library;
 using Jellyfin.Plugin.MediathekViewDL.Services.Media;
 using Jellyfin.Plugin.MediathekViewDL.Services.Metadata;
+using MediathekView.Api.Exceptions;
+using MediathekView.Api.External;
+using MediathekView.Api.Models;
 using Microsoft.Extensions.Logging;
 
 namespace Jellyfin.Plugin.MediathekViewDL.Services.Subscriptions;
@@ -34,12 +34,12 @@ public class SubscriptionProcessor : ISubscriptionProcessor
     private readonly ILocalMediaScanner _localMediaScanner;
     private readonly IUndefinedAudioLanguageBackfill _undefinedAudioLanguageBackfill;
     private readonly IFileNameBuilderService _fileNameBuilderService;
-    private readonly IStrmValidationService _strmValidationService;
     private readonly IFFmpegService _ffmpegService;
     private readonly IDownloadHistoryRepository _downloadHistoryRepository;
     private readonly IConfigurationProvider _configurationProvider;
     private readonly IDownloadQueueManager _downloadQueueManager;
     private readonly IOriginalVersionLanguageResolver _originalVersionLanguageResolver;
+    private readonly IVideoQualitySelector _qualitySelector;
 
     /// <summary>
     /// Initializes a new instance of the <see cref="SubscriptionProcessor"/> class.
@@ -49,39 +49,39 @@ public class SubscriptionProcessor : ISubscriptionProcessor
     /// <param name="videoParser">The video parser.</param>
     /// <param name="localMediaScanner">The local media scanner.</param>
     /// <param name="fileNameBuilderService">The file name builder service.</param>
-    /// <param name="strmValidationService">The STRM validation service.</param>
     /// <param name="ffmpegService">The ffmpeg Service.</param>
     /// <param name="downloadHistoryRepository">The Download History Repo.</param>
     /// <param name="configurationProvider">The Configuration Provider.</param>
     /// <param name="downloadQueueManager">The download queue manager.</param>
     /// <param name="originalVersionLanguageResolver">Resolves the correct original-version language code from the relevant broadcaster's own API.</param>
     /// <param name="undefinedAudioLanguageBackfill">Fills in the language of audio tracks that were stored as "und" before it was known.</param>
+    /// <param name="qualitySelector">The video quality selector.</param>
     public SubscriptionProcessor(
         ILogger<SubscriptionProcessor> logger,
         IMediathekViewApiClient apiClient,
         IVideoParser videoParser,
         ILocalMediaScanner localMediaScanner,
         IFileNameBuilderService fileNameBuilderService,
-        IStrmValidationService strmValidationService,
         IFFmpegService ffmpegService,
         IDownloadHistoryRepository downloadHistoryRepository,
         IConfigurationProvider configurationProvider,
         IDownloadQueueManager downloadQueueManager,
         IOriginalVersionLanguageResolver originalVersionLanguageResolver,
-        IUndefinedAudioLanguageBackfill undefinedAudioLanguageBackfill)
+        IUndefinedAudioLanguageBackfill undefinedAudioLanguageBackfill,
+        IVideoQualitySelector qualitySelector)
     {
         _logger = logger;
         _apiClient = apiClient;
         _videoParser = videoParser;
         _localMediaScanner = localMediaScanner;
         _fileNameBuilderService = fileNameBuilderService;
-        _strmValidationService = strmValidationService;
         _ffmpegService = ffmpegService;
         _downloadHistoryRepository = downloadHistoryRepository;
         _configurationProvider = configurationProvider;
         _downloadQueueManager = downloadQueueManager;
         _originalVersionLanguageResolver = originalVersionLanguageResolver;
         _undefinedAudioLanguageBackfill = undefinedAudioLanguageBackfill;
+        _qualitySelector = qualitySelector;
     }
 
     /// <inheritdoc/>
@@ -1423,65 +1423,21 @@ public class SubscriptionProcessor : ISubscriptionProcessor
     /// <returns>The best URL candidate, or null if none found.</returns>
     private async Task<(string? Url, IReadOnlyList<string> Fallbacks)> GetUrlCandidate(ResultItemDto item, Subscription subscription, CancellationToken cancellationToken = default)
     {
-        // Quality: 3=HD, 2=Std, 1=Low
-        var hdUrl = item.VideoUrls.FirstOrDefault(v => v.Quality == 3)?.Url;
+        var candidates = await _qualitySelector
+            .GetOrderedCandidatesAsync(item.VideoUrls, subscription.Download, cancellationToken)
+            .ConfigureAwait(false);
 
-        // If no fallback is allowed, return HD URL if available - and no fallback candidates either,
-        // since the subscription explicitly opted out of ever falling back to a lower quality, at
-        // discovery time or (see DownloadItem.FallbackSourceUrls) at download-execution time.
-        if (!subscription.Download.AllowFallbackToLowerQuality)
+        if (candidates.Count == 0)
         {
-            return (hdUrl, Array.Empty<string>());
-        }
-
-        List<string> candidateUrls = item.VideoUrls.OrderByDescending(s => s.Quality).Select(s => s.Url).ToList();
-
-        // If no url availability check is required, return the first URL - still with the rest of
-        // the list as execution-time fallbacks, since this candidate was never actually validated.
-        if (!subscription.Download.QualityCheckWithUrl)
-        {
-            return candidateUrls.Count > 0
-                ? (candidateUrls[0], candidateUrls.Skip(1).ToList())
-                : (null, Array.Empty<string>());
-        }
-
-        string? candidateUrl = null;
-
-        var validCandidates = candidateUrls.Where(u => !string.IsNullOrWhiteSpace(u)).Distinct().ToList();
-
-        foreach (var url in validCandidates)
-        {
-            cancellationToken.ThrowIfCancellationRequested();
-            try
-            {
-                if (await _strmValidationService.ValidateUrlAsync(url, cancellationToken).ConfigureAwait(false))
-                {
-                    candidateUrl = url;
-                    if (url != validCandidates.First())
-                    {
-                        _logger.LogWarning("Primary quality download failed for '{Title}'. Fallback to: {Url}", item.Title, url);
-                    }
-
-                    break;
-                }
-            }
-            catch (Exception ex)
-            {
-                _logger.LogWarning(ex, "Failed to validate URL '{Url}' for '{Title}'. Trying next quality...", url, item.Title);
-            }
-        }
-
-        if (string.IsNullOrWhiteSpace(candidateUrl))
-        {
-            _logger.LogWarning("No valid video URL found for item '{Title}'.", item.Title);
+            _logger.LogWarning("No video URL matches the configured quality settings for item '{Title}'.", item.Title);
             return (null, Array.Empty<string>());
         }
 
-        // The remaining candidates (in the same best-first order) are worth trying again at
-        // download-execution time if candidateUrl itself has since gone stale - see
+        // The remaining candidates (in the same preferred order) are worth trying again at
+        // download-execution time if the first one has since gone stale - see
         // DownloadItem.FallbackSourceUrls.
-        var fallbacks = validCandidates.Where(u => u != candidateUrl).ToList();
-        return (candidateUrl, fallbacks);
+        var fallbacks = candidates.Skip(1).Select(c => c.Url).ToList();
+        return (candidates[0].Url, fallbacks);
     }
 
     /// <summary>

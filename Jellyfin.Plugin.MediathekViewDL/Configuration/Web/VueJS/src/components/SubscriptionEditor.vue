@@ -15,6 +15,18 @@ const emit = defineEmits(['save', 'cancel'])
 const editedSub = ref(null)
 const activeTab = ref('basic')
 
+// Download quality dropdown options (heights are stored as int on the backend).
+const heightOptions = [
+  { value: '2160', label: '2160p (4K)' },
+  { value: '1440', label: '1440p (QHD)' },
+  { value: '1080', label: '1080p (FullHD)' },
+  { value: '720', label: '720p (HD)' },
+  { value: '480', label: '480p (SD)' },
+  { value: '360', label: '360p' },
+  { value: '240', label: '240p' },
+  { value: '144', label: '144p' }
+]
+
 // The plugin config can deliver enums as numbers or as names, depending on how the host
 // serializes them - normalize to the numeric form the radio buttons bind to.
 const AUDIO_LANGUAGE_MODE = { All: 0, Selected: 1 }
@@ -98,6 +110,12 @@ watch(() => props.subscription, (newVal) => {
         copy.Metadata.UndefinedOriginalVersionHandling = toEnumValue(copy.Metadata.UndefinedOriginalVersionHandling, UNDEFINED_OV_HANDLING, 1)
         copy.Metadata.BackfillAudioLanguages = copy.Metadata.BackfillAudioLanguages ?? true
         copy.Accessibility.DownloadClearSpeech = copy.Accessibility.DownloadClearSpeech ?? false
+        // Normalize quality settings for subscriptions created before the new options existed
+        copy.Download.MinHeight = copy.Download.MinHeight ?? null
+        copy.Download.MaxHeight = copy.Download.MaxHeight ?? null
+        copy.Download.SelectionOrder = copy.Download.SelectionOrder || 'HighestToLowest'
+        copy.Download.StrictResolution = copy.Download.StrictResolution ?? false
+        copy.Download.SkipVideoQualityProbing = copy.Download.SkipVideoQualityProbing ?? true
         editedSub.value = copy
         // Reset active tab when a new subscription is opened
         activeTab.value = 'basic'
@@ -412,19 +430,45 @@ function updateDate(target, field, value) {
                         <p class="field-desc">Scannt das Zielverzeichnis nach vorhandenen Dateien mit passenden SxxExx-Mustern (oder absoluter Nummerierung), um doppelte Downloads zu vermeiden (auch bei abweichenden Dateinamen).</p>
                         <p v-if="duplicateDetectionConflict" class="field-error">{{ duplicateDetectionMessage }}</p>
                     </div>
-                    <div class="checkbox-field">
-                        <label>
-                            <input v-model="editedSub.Download.AllowFallbackToLowerQuality" type="checkbox"> Fallback auf niedrigere Qualität erlauben
-                        </label>
-                        <p class="field-desc">Wenn aktiviert, wird beim Herunterladen einer Episode geprüft, ob eine niedrigere Qualität verfügbar ist falls die HD-URL nicht gesetzt ist.</p>
+                    <div class="field">
+                        <label class="field-label">Bevorzugte Reihenfolge</label>
+                        <select v-model="editedSub.Download.SelectionOrder" class="field-select">
+                            <option value="HighestToLowest">Höchste Qualität zuerst</option>
+                            <option value="LowestToHighest">Niedrigste Qualität zuerst</option>
+                        </select>
+                        <p class="field-desc">Legt fest, welche der zulässigen Auflösungen bevorzugt wird. Die Auflösung wird für jeden Stream per ffmpeg ermittelt.</p>
                     </div>
-                    <div v-if="editedSub.Download.AllowFallbackToLowerQuality" class="sub-options">
+                    <div class="grid-2">
+                        <div class="field">
+                            <label class="field-label">Minimale Auflösung</label>
+                            <select v-model="editedSub.Download.MinHeight" class="field-select">
+                                <option :value="null">Kein Limit</option>
+                                <option v-for="opt in heightOptions" :key="'min-' + opt.value" :value="parseInt(opt.value)">{{ opt.label }}</option>
+                            </select>
+                            <p class="field-desc">Streams mit einer kleineren Auflösung werden übersprungen.</p>
+                        </div>
+                        <div class="field">
+                            <label class="field-label">Maximale Auflösung</label>
+                            <select v-model="editedSub.Download.MaxHeight" class="field-select">
+                                <option :value="null">Kein Limit</option>
+                                <option v-for="opt in heightOptions" :key="'max-' + opt.value" :value="parseInt(opt.value)">{{ opt.label }}</option>
+                            </select>
+                            <p class="field-desc">Streams mit einer größeren Auflösung werden übersprungen (z.B. 720p wählen, um 1080p zu vermeiden). Verlangsamt den Scan leicht, da jeder Stream geprüft werden muss.</p>
+                        </div>
+                    </div>
+                    <div v-if="editedSub.Download.MinHeight !== null || editedSub.Download.MaxHeight !== null" class="sub-options">
                         <div class="checkbox-field">
                             <label>
-                                <input v-model="editedSub.Download.QualityCheckWithUrl" type="checkbox"> Prüft ob die URLs gültig ist.
+                                <input v-model="editedSub.Download.StrictResolution" type="checkbox"> Streng
                             </label>
-                            <p class="field-desc">Wenn aktiviert wird auch geprüft, ob die URLs von MediathekView noch verfügbar sind und ggf. die nächst niedrigere versucht. HD → Default → SD</p>
+                            <p class="field-desc">Wenn aktiviert, werden Streams ohne ermittelbare Auflösung übersprungen. Andernfalls wird bei fehlender Auflösung eine Schätzung anhand der Ziel-Qualität (1080p/720p/480p) verwendet.</p>
                         </div>
+                    </div>
+                    <div class="checkbox-field">
+                        <label>
+                            <input v-model="editedSub.Download.SkipVideoQualityProbing" type="checkbox"> Auflösung-Prüfung überspringen (schnelleres Einreihen)
+                        </label>
+                        <p class="field-desc">Vertraut der von der API geschätzten Qualität statt jedes Video per ffprobe zu prüfen — deutlich schnelleres Einreihen. Min-/Max-Height-Filter arbeiten dann mit Schätzwerten (HD=1080, Mitte=720, Niedrig=480).</p>
                     </div>
                 </div>
 

@@ -155,9 +155,15 @@ public class FileNameBuilderService : IFileNameBuilderService
             }
         }
 
-        if (videoInfo.Language != "deu" || targetType != FileType.Video)
+        // Normalize before both the comparison and the suffix: a language that reached us as "de"
+        // is German just as much as "deu" is, and comparing the raw string would append a
+        // pointless ".de" to a German video and write a suffix the scan side then has to guess at.
+        // Anything that names no language (an original version nobody could resolve) keeps the
+        // explicit "und" marker, which is what the backfill later looks for.
+        var languageSuffix = LanguageCodes.Normalize(videoInfo.Language) ?? LanguageCodes.Undetermined;
+        if (languageSuffix != "deu" || targetType != FileType.Video)
         {
-            fileNamePart += $".{videoInfo.Language}";
+            fileNamePart += $".{languageSuffix}";
         }
 
         switch (targetType)
@@ -293,7 +299,12 @@ public class FileNameBuilderService : IFileNameBuilderService
         }
 
         // Audiodesc. should alwas be Audioonly, SignLang must be Video because else its nonsense
-        if ((videoInfo is { Language: "deu", HasAudiodescription: false } or { HasSignLanguage: true }) || subscription.Download.DownloadFullVideoForSecondaryAudio)
+        //
+        // The German check goes through the normalizer for the same reason the suffix does: a
+        // language that reached us as "de" names German, and comparing the raw string would drop
+        // the video to a sidecar audio track instead of writing the full episode.
+        var isGerman = LanguageCodes.Normalize(videoInfo.Language) == "deu";
+        if ((isGerman && !videoInfo.HasAudiodescription) || videoInfo.HasSignLanguage || subscription.Download.DownloadFullVideoForSecondaryAudio)
         {
             return FileType.Video;
         }

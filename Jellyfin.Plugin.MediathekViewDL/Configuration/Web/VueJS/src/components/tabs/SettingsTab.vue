@@ -25,6 +25,7 @@ const tempDownloadPath = ref('')
 // Download
 const downloadSubtitles = ref(false)
 const readRate = ref(0)
+const maxParallelDownloads = ref(1)
 const scanLibraryAfterDownload = ref(true)
 const minFreeDiskSpaceMiB = ref('')
 
@@ -37,6 +38,12 @@ const searchMaxPages = ref(5)
 // Network
 const allowUnknownDomains = ref(false)
 const allowHttp = ref(false)
+const apiBaseUrl = ref('')
+const zappApiBaseUrl = ref('')
+const testingZappConnection = ref(false)
+const zappConnectionTestResult = ref(null)
+const testingConnection = ref(false)
+const connectionTestResult = ref(null)
 
 // Subscription Defaults - Search
 const defMinDuration = ref('')
@@ -53,8 +60,23 @@ const defAddAudioToExistingEpisodes = ref(false)
 const defCleanAudioTrackLabels = ref(false)
 const defAlwaysCreateSubfolder = ref(false)
 const defEnhancedDuplicateDetection = ref(false)
-const defAllowFallbackToLowerQuality = ref(true)
-const defQualityCheckWithUrl = ref(false)
+const defMinHeight = ref('')
+const defMaxHeight = ref('')
+const defSelectionOrder = ref('HighestToLowest')
+const defStrictResolution = ref(false)
+const defSkipVideoQualityProbing = ref(true)
+
+// Download quality dropdown options (heights are stored as int on the backend).
+const heightOptions = [
+  { value: '2160', label: '2160p (4K)' },
+  { value: '1440', label: '1440p (QHD)' },
+  { value: '1080', label: '1080p (FullHD)' },
+  { value: '720', label: '720p (HD)' },
+  { value: '480', label: '480p (SD)' },
+  { value: '360', label: '360p' },
+  { value: '240', label: '240p' },
+  { value: '144', label: '144p' }
+]
 
 // Subscription Defaults - Series
 const defEnforceSeries = ref(false)
@@ -161,6 +183,7 @@ async function loadConfig() {
     // Download
     downloadSubtitles.value = config.Download?.DownloadSubtitles ?? false
     readRate.value = config.Download?.ReadRate ?? 0
+    maxParallelDownloads.value = config.Download?.MaxParallelDownloads ?? 1
     scanLibraryAfterDownload.value = config.Download?.ScanLibraryAfterDownload ?? true
     minFreeDiskSpaceMiB.value = config.Download?.MinFreeDiskSpaceBytes
       ? (config.Download.MinFreeDiskSpaceBytes / (1024 * 1024)).toString()
@@ -175,6 +198,8 @@ async function loadConfig() {
     // Network
     allowUnknownDomains.value = config.Network?.AllowUnknownDomains ?? false
     allowHttp.value = config.Network?.AllowHttp ?? false
+    apiBaseUrl.value = config.Network?.ApiBaseUrl ?? ''
+    zappApiBaseUrl.value = config.Network?.ZappApiBaseUrl ?? ''
 
     // Maintenance
     enableStrmCleanup.value = config.Maintenance?.EnableStrmCleanup ?? false
@@ -201,8 +226,11 @@ async function loadConfig() {
     defCleanAudioTrackLabels.value = defDl.CleanAudioTrackLabels ?? false
     defAlwaysCreateSubfolder.value = defDl.AlwaysCreateSubfolder ?? false
     defEnhancedDuplicateDetection.value = defDl.EnhancedDuplicateDetection ?? false
-    defAllowFallbackToLowerQuality.value = defDl.AllowFallbackToLowerQuality !== undefined ? defDl.AllowFallbackToLowerQuality : true
-    defQualityCheckWithUrl.value = defDl.QualityCheckWithUrl ?? false
+    defMinHeight.value = defDl.MinHeight ?? ''
+    defMaxHeight.value = defDl.MaxHeight ?? ''
+    defSelectionOrder.value = defDl.SelectionOrder || 'HighestToLowest'
+    defStrictResolution.value = defDl.StrictResolution ?? false
+    defSkipVideoQualityProbing.value = defDl.SkipVideoQualityProbing ?? true
 
     defEnforceSeries.value = defSeries.EnforceSeriesParsing ?? false
     defExcludeSeries.value = defSeries.ExcludeSeries ?? false
@@ -259,6 +287,7 @@ async function saveConfig() {
     config.Download.DownloadSubtitles = downloadSubtitles.value
     config.Download.ScanLibraryAfterDownload = scanLibraryAfterDownload.value
     config.Download.ReadRate = readRate.value
+    config.Download.MaxParallelDownloads = Math.min(10, Math.max(1, parseInt(maxParallelDownloads.value) || 1))
     const minFree = parseInt(minFreeDiskSpaceMiB.value)
     config.Download.MinFreeDiskSpaceBytes = isNaN(minFree) ? (1.5 * 1024 * 1024 * 1024) : (minFree * 1024 * 1024)
 
@@ -273,6 +302,10 @@ async function saveConfig() {
     if (!config.Network) config.Network = {}
     config.Network.AllowUnknownDomains = allowUnknownDomains.value
     config.Network.AllowHttp = allowHttp.value
+    const defaultApiBaseUrl = 'https://mediathekviewweb.de'
+    config.Network.ApiBaseUrl = (apiBaseUrl.value || '').trim() || defaultApiBaseUrl
+    const defaultZappApiBaseUrl = 'https://api.zapp.mediathekview.de'
+    config.Network.ZappApiBaseUrl = (zappApiBaseUrl.value || '').trim() || defaultZappApiBaseUrl
 
     // Maintenance
     if (!config.Maintenance) config.Maintenance = {}
@@ -296,8 +329,11 @@ async function saveConfig() {
         CleanAudioTrackLabels: defCleanAudioTrackLabels.value,
         AlwaysCreateSubfolder: defAlwaysCreateSubfolder.value,
         EnhancedDuplicateDetection: defEnhancedDuplicateDetection.value,
-        AllowFallbackToLowerQuality: defAllowFallbackToLowerQuality.value,
-        QualityCheckWithUrl: defQualityCheckWithUrl.value
+        MinHeight: defMinHeight.value !== '' ? parseInt(defMinHeight.value) : null,
+        MaxHeight: defMaxHeight.value !== '' ? parseInt(defMaxHeight.value) : null,
+        SelectionOrder: defSelectionOrder.value,
+        StrictResolution: defStrictResolution.value,
+        SkipVideoQualityProbing: defSkipVideoQualityProbing.value
       },
       SeriesSettings: {
         EnforceSeriesParsing: defEnforceSeries.value,
@@ -333,6 +369,12 @@ async function saveConfig() {
     }
 
      await ApiService.updatePluginConfig(PLUGIN_ID, config)
+     // Notify plugin services so live settings (e.g. MaxParallelDownloads) apply without a restart.
+     try {
+       await ApiService.notifyConfigChanged()
+     } catch (e) {
+       console.warn('Config change notification failed (settings apply after restart):', e)
+     }
      if (Dashboard) Dashboard.alert('Einstellungen gespeichert.')
      // Notify parent to refresh config
      emit('config-saved')
@@ -342,6 +384,65 @@ async function saveConfig() {
   } finally {
     saving.value = false
   }
+}
+
+async function testConnection() {
+  if (testingConnection.value || loading.value) return
+  testingConnection.value = true
+  connectionTestResult.value = null
+  try {
+    const baseUrl = (apiBaseUrl.value || '').trim()
+    const result = await ApiService.testApiConnection(baseUrl || null)
+    connectionTestResult.value = result
+    if (!result.Success) {
+      confirmResetToDefault(apiBaseUrl, 'https://mediathekviewweb.de', 'MediathekViewWeb Server')
+    }
+  } catch (e) {
+    console.error('Failed to test API connection', e)
+    connectionTestResult.value = { Success: false, Message: 'Der Verbindungstest ist fehlgeschlagen.' }
+    confirmResetToDefault(apiBaseUrl, 'https://mediathekviewweb.de', 'MediathekViewWeb Server')
+  } finally {
+    testingConnection.value = false
+  }
+}
+
+async function testZappConnection() {
+  if (testingZappConnection.value || loading.value) return
+  testingZappConnection.value = true
+  zappConnectionTestResult.value = null
+  try {
+    const baseUrl = (zappApiBaseUrl.value || '').trim()
+    const result = await ApiService.testZappConnection(baseUrl || null)
+    zappConnectionTestResult.value = result
+    if (!result.Success) {
+      confirmResetToDefault(zappApiBaseUrl, 'https://api.zapp.mediathekview.de', 'Zapp API')
+    }
+  } catch (e) {
+    console.error('Failed to test Zapp API connection', e)
+    zappConnectionTestResult.value = { Success: false, Message: 'Der Verbindungstest ist fehlgeschlagen.' }
+    confirmResetToDefault(zappApiBaseUrl, 'https://api.zapp.mediathekview.de', 'Zapp API')
+  } finally {
+    testingZappConnection.value = false
+  }
+}
+
+function confirmResetToDefault(targetRef, defaultUrl, serverName) {
+  const reset = () => {
+    targetRef.value = defaultUrl
+  }
+
+  if (!Dashboard) {
+    reset()
+    return
+  }
+
+  Dashboard.confirm(
+    `Der Verbindungstest für ${serverName} ist fehlgeschlagen. Soll die Base-URL auf den Standard '${defaultUrl}' zurückgesetzt werden?`,
+    'Base-URL zurücksetzen',
+    (result) => {
+      if (result) reset()
+    }
+  )
 }
 
 async function copyConfig() {
@@ -515,6 +616,13 @@ onMounted(() => {
               <p class="field-desc">FFmpeg readrate: 1 = Echtzeit, 2 = doppelte Geschwindigkeit, 0 = unbegrenzt.</p>
             </div>
           </div>
+          <div class="grid-2">
+            <div class="field">
+              <label class="field-label">Parallele Downloads</label>
+              <input v-model="maxParallelDownloads" type="number" class="field-input" min="1" max="10">
+              <p class="field-desc">Anzahl der gleichzeitig laufenden Downloads (1–10). Höhere Werte können die I/O-Last auf langsamen Festplatten erhöhen.</p>
+            </div>
+          </div>
         </div>
       </details>
 
@@ -552,6 +660,34 @@ onMounted(() => {
       <details class="settings-section">
         <summary class="section-title">Netzwerk &amp; Sicherheit</summary>
         <div class="section-body">
+          <div class="field">
+            <label class="field-label">MediathekViewWeb API Base-URL</label>
+            <div style="display:flex; gap:8px;">
+              <input v-model="apiBaseUrl" type="text" class="field-input" placeholder="https://mediathekviewweb.de" style="flex:1;">
+              <button type="button" class="btn btn-secondary btn-sm" :disabled="testingConnection" @click="testConnection()">
+                <span v-if="testingConnection" class="spinner-sm"></span>
+                {{ testingConnection ? ' Prüfe…' : '🔌 Testen' }}
+              </button>
+            </div>
+            <p class="field-desc">Basis-URL des MediathekViewWeb Servers (ohne <code>/api</code>). Leer lassen für den Standard. Kann z. B. auf einen lokalen Testserver wie <code>http://localhost:8000</code> gesetzt werden, um neue Backend-Features zu testen. Der Verbindungstest ruft <code>&lt;Base-URL&gt;/stats</code> auf; dieser muss mit 200 und "Server is up and running" antworten.</p>
+            <p v-if="connectionTestResult" class="field-desc" :style="{ color: connectionTestResult.Success ? 'var(--primary-color, green)' : 'red' }">
+              {{ connectionTestResult.Success ? '✔ ' : '✘ ' }}{{ connectionTestResult.Message }}
+            </p>
+          </div>
+          <div class="field">
+            <label class="field-label">Zapp API Base-URL</label>
+            <div style="display:flex; gap:8px;">
+              <input v-model="zappApiBaseUrl" type="text" class="field-input" placeholder="https://api.zapp.mediathekview.de" style="flex:1;">
+              <button type="button" class="btn btn-secondary btn-sm" :disabled="testingZappConnection" @click="testZappConnection()">
+                <span v-if="testingZappConnection" class="spinner-sm"></span>
+                {{ testingZappConnection ? ' Prüfe…' : '🔌 Testen' }}
+              </button>
+            </div>
+            <p class="field-desc">Basis-URL der Zapp API (ohne <code>/v1</code>). Leer lassen für den Standard. Kann z. B. auf einen lokalen Testserver wie <code>http://localhost:3000</code> gesetzt werden, um neue Backend-Features der Zapp API zu testen. Der Verbindungstest ruft <code>&lt;Base-URL&gt;/v1/channelInfoList</code> auf; ein parsbares Ergebnis gilt als Erfolg.</p>
+            <p v-if="zappConnectionTestResult" class="field-desc" :style="{ color: zappConnectionTestResult.Success ? 'var(--primary-color, green)' : 'red' }">
+              {{ zappConnectionTestResult.Success ? '✔ ' : '✘ ' }}{{ zappConnectionTestResult.Message }}
+            </p>
+          </div>
           <div class="checkbox-field">
             <label><input v-model="allowUnknownDomains" type="checkbox"> Downloads von unbekannten Domains erlauben</label>
             <p class="field-desc">Ermöglicht das Herunterladen von Inhalten von Domains, die nicht auf der Whitelist stehen. Dies kann nützlich sein, wenn ARD oder ZDF neue CDNs hinzufügen. <strong>Sicherheitsrisiko – mit Vorsicht verwenden.</strong></p>
@@ -651,15 +787,43 @@ onMounted(() => {
             <p class="field-desc">Scannt das Zielverzeichnis nach vorhandenen Dateien mit passenden SxxExx-Mustern (oder absoluter Nummerierung), um doppelte Downloads zu vermeiden (auch bei abweichenden Dateinamen).</p>
             <p v-if="duplicateDetectionConflict" class="field-error">{{ duplicateDetectionMessage }}</p>
           </div>
-          <div class="checkbox-field">
-            <label><input v-model="defAllowFallbackToLowerQuality" type="checkbox"> Fallback auf niedrigere Qualität erlauben</label>
-            <p class="field-desc">Wenn aktiviert, wird beim Herunterladen einer Episode geprüft, ob eine niedrigere Qualität verfügbar ist falls die HD-URL nicht gesetzt ist.</p>
-          </div>
-          <div v-if="defAllowFallbackToLowerQuality" class="sub-options">
-            <div class="checkbox-field">
-              <label><input v-model="defQualityCheckWithUrl" type="checkbox"> URL-Gültigkeit prüfen</label>
-              <p class="field-desc">Wenn aktiviert wird auch geprüft, ob die URLs von MediathekView noch verfügbar sind und ggf. die nächst niedrigere versucht. HD → Default → SD</p>
+          <div class="grid-2">
+            <div class="field">
+              <label class="field-label">Bevorzugte Reihenfolge</label>
+              <select v-model="defSelectionOrder" class="field-select">
+                <option value="HighestToLowest">Höchste Qualität zuerst</option>
+                <option value="LowestToHighest">Niedrigste Qualität zuerst</option>
+              </select>
+              <p class="field-desc">Legt fest, welche der zulässigen Auflösungen bevorzugt wird. Die Auflösung wird für jeden Stream per ffmpeg ermittelt.</p>
             </div>
+          </div>
+          <div class="grid-2">
+            <div class="field">
+              <label class="field-label">Minimale Auflösung</label>
+              <select v-model="defMinHeight" class="field-select">
+                <option value="">Kein Limit</option>
+                <option v-for="opt in heightOptions" :key="'min-' + opt.value" :value="opt.value">{{ opt.label }}</option>
+              </select>
+              <p class="field-desc">Streams mit einer kleineren Auflösung werden übersprungen.</p>
+            </div>
+            <div class="field">
+              <label class="field-label">Maximale Auflösung</label>
+              <select v-model="defMaxHeight" class="field-select">
+                <option value="">Kein Limit</option>
+                <option v-for="opt in heightOptions" :key="'max-' + opt.value" :value="opt.value">{{ opt.label }}</option>
+              </select>
+              <p class="field-desc">Streams mit einer größeren Auflösung werden übersprungen (z.B. 720p wählen, um 1080p zu vermeiden). Verlangsamt den Scan leicht, da jeder Stream geprüft werden muss.</p>
+            </div>
+          </div>
+          <div v-if="defMinHeight !== '' || defMaxHeight !== ''" class="sub-options">
+            <div class="checkbox-field">
+              <label><input v-model="defStrictResolution" type="checkbox"> Streng</label>
+              <p class="field-desc">Wenn aktiviert, werden Streams ohne ermittelbare Auflösung übersprungen. Andernfalls wird bei fehlender Auflösung eine Schätzung anhand der Ziel-Qualität (1080p/720p/480p) verwendet.</p>
+            </div>
+          </div>
+          <div class="checkbox-field">
+            <label><input v-model="defSkipVideoQualityProbing" type="checkbox"> Auflösung-Prüfung überspringen (schnelleres Einreihen)</label>
+            <p class="field-desc">Vertraut der von der API geschätzten Qualität statt jedes Video per ffprobe zu prüfen — deutlich schnelleres Einreihen. Min-/Max-Height-Filter arbeiten dann mit Schätzwerten (HD=1080, Mitte=720, Niedrig=480).</p>
           </div>
 
           <div class="sub-section-title">Serien</div>
@@ -833,6 +997,22 @@ onMounted(() => {
 </template>
 
 <style scoped>
+.spinner-sm {
+  display: inline-block;
+  vertical-align: middle;
+  border: 2px solid rgba(255, 255, 255, 0.2);
+  border-radius: 50%;
+  border-top: 2px solid currentColor;
+  width: 14px;
+  height: 14px;
+  animation: spin 0.8s linear infinite;
+}
+
+@keyframes spin {
+  0% { transform: rotate(0deg); }
+  100% { transform: rotate(360deg); }
+}
+
 .settings-card {
   padding: 0;
 }

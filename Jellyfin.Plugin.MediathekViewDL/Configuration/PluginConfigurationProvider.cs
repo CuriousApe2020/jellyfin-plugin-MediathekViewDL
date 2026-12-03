@@ -12,7 +12,7 @@ public class PluginConfigurationProvider : IConfigurationProvider
     {
         get
         {
-            if (Plugin.Instance == null)
+            if (Plugin.Instance?.Configuration == null)
             {
                 throw new InvalidOperationException("Plugin instance is not initialized.");
             }
@@ -33,6 +33,7 @@ public class PluginConfigurationProvider : IConfigurationProvider
         }
 
         Plugin.Instance.UpdateConfiguration(config);
+        Plugin.RaiseConfigurationSaved();
     }
 
     /// <inheritdoc />
@@ -44,6 +45,7 @@ public class PluginConfigurationProvider : IConfigurationProvider
         }
 
         Plugin.Instance.UpdateConfiguration(config);
+        Plugin.RaiseConfigurationSaved();
         return true;
     }
 
