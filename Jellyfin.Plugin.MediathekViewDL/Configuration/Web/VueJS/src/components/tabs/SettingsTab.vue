@@ -67,6 +67,7 @@ const defMaxHeight = ref('')
 const defSelectionOrder = ref('HighestToLowest')
 const defStrictResolution = ref(false)
 const defSkipVideoQualityProbing = ref(true)
+const defUpgradeQuality = ref(false)
 
 // Download quality dropdown options (heights are stored as int on the backend).
 const heightOptions = [
@@ -237,6 +238,7 @@ async function loadConfig() {
     defSelectionOrder.value = defDl.SelectionOrder || 'HighestToLowest'
     defStrictResolution.value = defDl.StrictResolution ?? false
     defSkipVideoQualityProbing.value = defDl.SkipVideoQualityProbing ?? true
+    defUpgradeQuality.value = defDl.UpgradeQuality ?? false
 
     defEnforceSeries.value = defSeries.EnforceSeriesParsing ?? false
     defExcludeSeries.value = defSeries.ExcludeSeries ?? false
@@ -342,7 +344,8 @@ async function saveConfig() {
         MaxHeight: defMaxHeight.value !== '' ? parseInt(defMaxHeight.value) : null,
         SelectionOrder: defSelectionOrder.value,
         StrictResolution: defStrictResolution.value,
-        SkipVideoQualityProbing: defSkipVideoQualityProbing.value
+        SkipVideoQualityProbing: defSkipVideoQualityProbing.value,
+        UpgradeQuality: defUpgradeQuality.value
       },
       SeriesSettings: {
         EnforceSeriesParsing: defEnforceSeries.value,
@@ -845,6 +848,10 @@ onMounted(() => {
           <div class="checkbox-field">
             <label><input v-model="defSkipVideoQualityProbing" type="checkbox"> Auflösung-Prüfung überspringen (schnelleres Einreihen)</label>
             <p class="field-desc">Vertraut der von der API geschätzten Qualität statt jedes Video per ffprobe zu prüfen — deutlich schnelleres Einreihen. Min-/Max-Height-Filter arbeiten dann mit Schätzwerten (HD=1080, Mitte=720, Niedrig=480).</p>
+          </div>
+          <div class="checkbox-field">
+            <label><input v-model="defUpgradeQuality" type="checkbox"> Qualität automatisch verbessern</label>
+            <p class="field-desc">Ist eine Folge nur in schlechterer Qualität angekommen (z.B. weil die HD-Datei des Senders gerade nicht erreichbar war), wird sie ersetzt, sobald eine bessere Fassung erreichbar ist. Nur wenn die neue Fassung höher aufgelöst ist und gleich lang (höchstens 1 Sekunde Unterschied) - sonst ist es vermutlich ein anderer Schnitt. In der Videodatei eingebettete Untertitel werden übernommen; Untertitel- und Tonspur-Dateien neben dem Video bleiben unverändert. Nur bei "Höchste zuerst", nicht bei .strm-Dateien.</p>
           </div>
 
           <div class="sub-section-title">Serien</div>

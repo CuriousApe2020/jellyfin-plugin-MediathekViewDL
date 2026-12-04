@@ -84,6 +84,15 @@ public interface IDownloadHistoryRepository
     Task<DownloadHistoryEntry?> GetByItemIdAndSubscriptionIdAsync(string itemId, Guid subscriptionId);
 
     /// <summary>
+    /// Gets every download history entry of an item within a subscription - one per downloaded file,
+    /// and more than one per file once it was replaced by a better quality.
+    /// </summary>
+    /// <param name="itemId">The mediathekView item id.</param>
+    /// <param name="subscriptionId">The sub Id.</param>
+    /// <returns>The history entries, oldest first.</returns>
+    Task<IReadOnlyList<DownloadHistoryEntry>> GetAllByItemIdAndSubscriptionIdAsync(string itemId, Guid subscriptionId);
+
+    /// <summary>
     /// Gets a download history entry by the item ID.
     /// </summary>
     /// <param name="itemId">The mediathekView item id.</param>

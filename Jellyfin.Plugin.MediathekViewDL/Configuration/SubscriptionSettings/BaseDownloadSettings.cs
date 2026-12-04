@@ -141,4 +141,13 @@ public record BaseDownloadSettings
     /// If enabled, the target directory is scanned for existing files matching the season/episode pattern.
     /// </summary>
     public bool EnhancedDuplicateDetection { get; init; }
+
+    /// <summary>
+    /// Gets a value indicating whether an already downloaded video is replaced once the same item
+    /// is reachable in a better quality - e.g. when only the low-quality file could be fetched
+    /// because the broadcaster's HD file was briefly unreachable. Only happens when the new file
+    /// has the same length (within one second) and a higher resolution; subtitles embedded in the
+    /// old file are carried over, subtitle and audio files next to it stay as they are.
+    /// </summary>
+    public bool UpgradeQuality { get; init; }
 }

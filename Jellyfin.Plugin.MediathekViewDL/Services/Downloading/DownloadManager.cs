@@ -73,7 +73,8 @@ public class DownloadManager : IDownloadManager
 
             _logger.LogInformation("Processing download item: {Type} -> {Path}", item.JobType, item.DestinationPath);
 
-            if (File.Exists(item.DestinationPath))
+            // A quality upgrade writes over its own destination on purpose.
+            if (item.ReplaceFilePath is null && File.Exists(item.DestinationPath))
             {
                 _logger.LogDebug("File '{Path}' already exists. Skipping download.", item.DestinationPath);
                 itemResults.Add(new DownloadItemResult

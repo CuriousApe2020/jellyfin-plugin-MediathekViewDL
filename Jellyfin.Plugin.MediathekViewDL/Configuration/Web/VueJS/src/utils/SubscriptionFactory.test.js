@@ -41,6 +41,24 @@ describe('SubscriptionFactory', () => {
             expect(subscription.Download.AdditionalSubtitleLanguages).toBe('deu')
         })
 
+        it('ShouldNotUpgradeQuality_ByDefault', () => {
+            // Arrange
+            const defaults = {}
+            // Act
+            const subscription = SubscriptionFactory.createDefault(defaults)
+            // Assert
+            expect(subscription.Download.UpgradeQuality).toBe(false)
+        })
+
+        it('ShouldTakeUpgradeQualityFromDefaults_WhenSwitchedOn', () => {
+            // Arrange
+            const defaults = { DownloadSettings: { UpgradeQuality: true } }
+            // Act
+            const subscription = SubscriptionFactory.createDefault(defaults)
+            // Assert
+            expect(subscription.Download.UpgradeQuality).toBe(true)
+        })
+
         it('ShouldDownloadHearingImpairedSubtitles_ByDefault', () => {
             // Arrange
             const defaults = {}

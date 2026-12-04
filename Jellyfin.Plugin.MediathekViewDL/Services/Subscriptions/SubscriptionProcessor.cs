@@ -42,6 +42,7 @@ public class SubscriptionProcessor : ISubscriptionProcessor
     private readonly IVideoQualitySelector _qualitySelector;
     private readonly IHlsSubtitleTrackReader _subtitleTrackReader;
     private readonly IArdSubtitleTrackReader _ardSubtitleTrackReader;
+    private readonly IQualityUpgradeService _qualityUpgradeService;
 
     /// <summary>
     /// Initializes a new instance of the <see cref="SubscriptionProcessor"/> class.
@@ -60,6 +61,7 @@ public class SubscriptionProcessor : ISubscriptionProcessor
     /// <param name="qualitySelector">The video quality selector.</param>
     /// <param name="subtitleTrackReader">Reads the subtitle tracks a broadcaster's HLS stream offers.</param>
     /// <param name="ardSubtitleTrackReader">Reads the subtitle tracks ARD lists for an item.</param>
+    /// <param name="qualityUpgradeService">Replaces downloaded videos with a better quality of the same length.</param>
     public SubscriptionProcessor(
         ILogger<SubscriptionProcessor> logger,
         IMediathekViewApiClient apiClient,
@@ -74,7 +76,8 @@ public class SubscriptionProcessor : ISubscriptionProcessor
         IUndefinedAudioLanguageBackfill undefinedAudioLanguageBackfill,
         IVideoQualitySelector qualitySelector,
         IHlsSubtitleTrackReader subtitleTrackReader,
-        IArdSubtitleTrackReader ardSubtitleTrackReader)
+        IArdSubtitleTrackReader ardSubtitleTrackReader,
+        IQualityUpgradeService qualityUpgradeService)
     {
         _logger = logger;
         _apiClient = apiClient;
@@ -90,6 +93,7 @@ public class SubscriptionProcessor : ISubscriptionProcessor
         _qualitySelector = qualitySelector;
         _subtitleTrackReader = subtitleTrackReader;
         _ardSubtitleTrackReader = ardSubtitleTrackReader;
+        _qualityUpgradeService = qualityUpgradeService;
     }
 
     /// <inheritdoc/>
@@ -231,12 +235,14 @@ public class SubscriptionProcessor : ISubscriptionProcessor
     /// <param name="honorHistory">Whether to skip items already present in the download history.</param>
     /// <param name="localEpisodeCache">Episodes already on disk, or null when duplicate detection does not apply.</param>
     /// <param name="cancellationToken">The cancellation token.</param>
+    /// <param name="skippedByHistory">Collects the items skipped because they are in the download history, if given.</param>
     /// <returns>The matching items.</returns>
     private async IAsyncEnumerable<(ResultItemDto Item, VideoInfo VideoInfo)> GetEligibleItemsAsync(
         Subscription subscription,
         bool honorHistory,
         LocalEpisodeCache? localEpisodeCache,
-        [EnumeratorCancellation] CancellationToken cancellationToken)
+        [EnumeratorCancellation] CancellationToken cancellationToken,
+        List<ResultItemDto>? skippedByHistory = null)
     {
         // Collected up front: whether an item is a burned-in duplicate depends on the other results.
         var results = new List<ResultItemDto>();
@@ -257,6 +263,7 @@ public class SubscriptionProcessor : ISubscriptionProcessor
 
             if (honorHistory && !subscription.IgnoreHistory && await IsInDownloadCache(item, subscription.Id).ConfigureAwait(false))
             {
+                skippedByHistory?.Add(item);
                 _logger.LogDebug("Skipping item '{Title}' (ID: {Id}) as it was already processed for subscription '{SubscriptionName}'.", item.Title, item.Id, subscription.Name);
                 continue;
             }
@@ -328,13 +335,16 @@ public class SubscriptionProcessor : ISubscriptionProcessor
         // is already there instead of fetching a second copy of the same episode.
         var localEpisodeCache = BuildLocalEpisodeCache(subscription);
 
+        // Items skipped because they are in the download history: the candidates for a quality upgrade.
+        var downloadedItems = new List<ResultItemDto>();
+
         if (SecondaryAudioUrlHelper.AnyCrossResultDetectionEnabled(subscription.Download, subscription.Accessibility))
         {
             // Buffer the whole eligible-item stream so sibling rows representing the same episode in a
             // different audio track (arte's channel/marker split, ZDF/ZDFneo/3sat's per-language rows)
             // can be grouped into one job instead of colliding as separate downloads to the same path.
             var eligibleItems = new List<(ResultItemDto Item, VideoInfo VideoInfo)>();
-            await foreach (var eligible in GetEligibleItemsAsync(subscription, honorHistory: true, localEpisodeCache, cancellationToken).ConfigureAwait(false))
+            await foreach (var eligible in GetEligibleItemsAsync(subscription, honorHistory: true, localEpisodeCache, cancellationToken, downloadedItems).ConfigureAwait(false))
             {
                 eligibleItems.Add(eligible);
             }
@@ -358,10 +368,11 @@ public class SubscriptionProcessor : ISubscriptionProcessor
                 }
             }
 
+            await AddQualityUpgradesAsync(subscription, downloadedItems, jobs, cancellationToken).ConfigureAwait(false);
             return jobs;
         }
 
-        await foreach (var (item, tempVideoInfo) in GetEligibleItemsAsync(subscription, honorHistory: true, localEpisodeCache, cancellationToken).ConfigureAwait(false))
+        await foreach (var (item, tempVideoInfo) in GetEligibleItemsAsync(subscription, honorHistory: true, localEpisodeCache, cancellationToken, downloadedItems).ConfigureAwait(false))
         {
             var job = await BuildDownloadJobAsync(subscription, downloadSubtitles, item, tempVideoInfo, Array.Empty<AudioVariantSecondary>(), localEpisodeCache, cancellationToken).ConfigureAwait(false);
             if (job != null)
@@ -371,7 +382,29 @@ public class SubscriptionProcessor : ISubscriptionProcessor
             }
         }
 
+        await AddQualityUpgradesAsync(subscription, downloadedItems, jobs, cancellationToken).ConfigureAwait(false);
         return jobs;
+    }
+
+    /// <summary>
+    /// Adds a quality-upgrade job for each already downloaded item that is now reachable in a better
+    /// quality of the same length. Only when the subscription asks for it.
+    /// </summary>
+    private async Task AddQualityUpgradesAsync(Subscription subscription, List<ResultItemDto> downloadedItems, List<DownloadJob> jobs, CancellationToken cancellationToken)
+    {
+        if (!subscription.Download.UpgradeQuality)
+        {
+            return;
+        }
+
+        foreach (var item in downloadedItems)
+        {
+            var job = await _qualityUpgradeService.TryBuildUpgradeJobAsync(subscription, item, cancellationToken).ConfigureAwait(false);
+            if (job is not null)
+            {
+                jobs.Add(job);
+            }
+        }
     }
 
     /// <summary>

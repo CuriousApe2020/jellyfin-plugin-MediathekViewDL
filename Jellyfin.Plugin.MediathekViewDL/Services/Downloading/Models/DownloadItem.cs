@@ -36,6 +36,12 @@ public class DownloadItem
     public string? ReplaceFilePath { get; set; }
 
     /// <summary>
+    /// Gets or sets the length the downloaded file must have (within one second) to replace
+    /// <see cref="ReplaceFilePath"/>. Checked again on the finished download, before anything is replaced.
+    /// </summary>
+    public System.TimeSpan? ExpectedDuration { get; set; }
+
+    /// <summary>
     /// Gets or sets the type of operation to perform.
     /// </summary>
     public DownloadType JobType { get; set; }

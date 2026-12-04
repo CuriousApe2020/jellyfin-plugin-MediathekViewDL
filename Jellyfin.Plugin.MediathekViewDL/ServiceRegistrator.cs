@@ -64,6 +64,10 @@ namespace Jellyfin.Plugin.MediathekViewDL
             // worth remembering if the next subscription run sees it.
             serviceCollection.AddSingleton(_ => new OriginalVersionLanguageCache(TimeProvider.System));
 
+            // Quality upgrades: the rejections are remembered across subscription runs.
+            serviceCollection.AddSingleton(_ => new QualityUpgradeRejections(TimeProvider.System));
+            serviceCollection.AddTransient<IQualityUpgradeService, QualityUpgradeService>();
+
             // Database
             serviceCollection.AddDbContext<MediathekViewDlDbContext>(options =>
             {
