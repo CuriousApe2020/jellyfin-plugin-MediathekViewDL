@@ -1,7 +1,7 @@
 ---
 name: "CuriousApes-MediathekView-Downloader"
 guid: "b24a1e41-befb-455c-8417-69b89f25c335"
-version: "0.0.0.39"
+version: "0.0.0.40"
 targetAbi: "12.0.0.0"
 framework: "net10.0"
 overview: "Sucht und lädt Inhalte aus den Mediatheken über die MediathekViewWeb-API. Community-Fork mit zusätzlichen Funktionen (Nebenspur-Erkennung, Originalversion-Sprachauflösung, Sender-übergreifende Tonspur-Gruppierung)."
@@ -18,6 +18,28 @@ artifacts:
 - "MediathekView.Api.CuriousApe2020Fork.dll"
 
 changelog: >
+  Fehlerbehebung: arte-Serien mit mehreren Staffeln (z.B. "Ashes to
+  Ashes", "Life on Mars") - MediathekView liefert die Titel ohne Staffel
+  ("... - (1/8)" fuer jede Staffel). Alle Staffeln einer Folge landeten in
+  derselben Datei, nur eine kam an, die anderen galten als geladen. Staffel
+  und Folge werden jetzt aus arte's Seitenadresse gelesen
+  ("...-staffel-3-1-8/"); die Folgen heissen S03E01 usw. Bereits
+  betroffene Abos: Verlauf zuruecksetzen (mit erweiterter
+  Duplikaterkennung), die alte Datei ohne Staffel entfernen.
+
+  Fehlerbehebung: veroeffentlicht ein Sender eine Sendung neu (z.B. ZDF
+  den James Bond unter ".../4/" statt ".../1/"), bekommt sie bei
+  MediathekView eine neue ID und neue Adressen; der Download-Verlauf
+  erkannte sie nicht mehr. Ohne erweiterte Duplikaterkennung wurde sie
+  neu eingereiht, das Video wegen der vorhandenen Datei uebersprungen -
+  und der Verlauf vermerkte die neue Adresse, als waere diese Qualitaet
+  geladen worden. Jetzt erkennt das Abo sie am Zielpfad: liegt dort eine
+  Datei, die dieses Abo geschrieben hat, gilt sie als vorhanden (eine
+  Datenbank-Abfrage, kein Durchsuchen von Ordnern). Die automatische
+  Qualitaetsverbesserung prueft auch solche Eintraege; da die alte
+  Adresse nicht mehr passt, entscheidet die gemessene Aufloesung.
+
+  Zuvor in 0.0.0.39:
   Neu: Qualitaet automatisch verbessern (Abo-Option im Reiter Download,
   auch als Abo-Standardwert; standardmaessig aus). Ist eine Folge nur in
   schlechterer Qualitaet angekommen - z.B. weil die HD-Datei des Senders

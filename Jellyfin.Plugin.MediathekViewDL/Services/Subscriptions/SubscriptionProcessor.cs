@@ -231,14 +231,14 @@ public class SubscriptionProcessor : ISubscriptionProcessor
     /// <param name="honorHistory">Whether to skip items already present in the download history.</param>
     /// <param name="localEpisodeCache">Episodes already on disk, or null when duplicate detection does not apply.</param>
     /// <param name="cancellationToken">The cancellation token.</param>
-    /// <param name="skippedByHistory">Collects the items skipped because they are in the download history, if given.</param>
+    /// <param name="alreadyDownloaded">Collects the items skipped because this subscription already downloaded them, if given.</param>
     /// <returns>The matching items.</returns>
     private async IAsyncEnumerable<(ResultItemDto Item, VideoInfo VideoInfo)> GetEligibleItemsAsync(
         Subscription subscription,
         bool honorHistory,
         LocalEpisodeCache? localEpisodeCache,
         [EnumeratorCancellation] CancellationToken cancellationToken,
-        List<ResultItemDto>? skippedByHistory = null)
+        List<KnownDownload>? alreadyDownloaded = null)
     {
         // Collected up front: whether an item is a burned-in duplicate depends on the other results.
         var results = new List<ResultItemDto>();
@@ -259,7 +259,7 @@ public class SubscriptionProcessor : ISubscriptionProcessor
 
             if (honorHistory && !subscription.IgnoreHistory && await IsInDownloadCache(item, subscription.Id).ConfigureAwait(false))
             {
-                skippedByHistory?.Add(item);
+                alreadyDownloaded?.Add(new KnownDownload(item, null));
                 _logger.LogDebug("Skipping item '{Title}' (ID: {Id}) as it was already processed for subscription '{SubscriptionName}'.", item.Title, item.Id, subscription.Name);
                 continue;
             }
@@ -268,6 +268,22 @@ public class SubscriptionProcessor : ISubscriptionProcessor
             if (tempVideoInfo != null && subscription.Metadata.KeepOriginalTitle)
             {
                 tempVideoInfo.Title = item.Title;
+            }
+
+            // MediathekView drops the season from arte's series titles ("... - (1/8)" for every
+            // season); arte's page URL still has it ("...-staffel-3-1-8/"). Without it all seasons of
+            // an episode were written to the same file.
+            if (tempVideoInfo is { HasSeasonEpisodeNumbering: false }
+                && ArteEpisodeUrl.TryParse(item.UrlWebsite, out var arteSeason, out var arteEpisode))
+            {
+                tempVideoInfo.SeasonNumber = arteSeason;
+                tempVideoInfo.EpisodeNumber = arteEpisode;
+                tempVideoInfo.AbsoluteEpisodeNumber = null;
+                tempVideoInfo.IsShow = true;
+                if (!subscription.Metadata.KeepOriginalTitle)
+                {
+                    tempVideoInfo.Title = ArteEpisodeUrl.RemoveEpisodeCounter(tempVideoInfo.Title);
+                }
             }
 
             await SetOvLanguageIfSetAsync(subscription, tempVideoInfo, item, cancellationToken).ConfigureAwait(false);
@@ -303,6 +319,21 @@ public class SubscriptionProcessor : ISubscriptionProcessor
                 tempVideoInfo.IsShow = true;
             }
 
+            if (honorHistory && !subscription.IgnoreHistory && tempVideoInfo is not null)
+            {
+                var republished = await FindRepublishedDownloadAsync(subscription, tempVideoInfo).ConfigureAwait(false);
+                if (republished is not null)
+                {
+                    _logger.LogInformation(
+                        "Skipping '{Title}' (ID: {Id}): this subscription already downloaded it to '{Path}' - the broadcaster re-published it under a new id.",
+                        item.Title,
+                        item.Id,
+                        republished);
+                    alreadyDownloaded?.Add(new KnownDownload(item, republished));
+                    continue;
+                }
+            }
+
             if (!await MatchesSubCriteriaAsync(tempVideoInfo, subscription, item, localEpisodeCache).ConfigureAwait(false))
             {
                 continue;
@@ -332,7 +363,7 @@ public class SubscriptionProcessor : ISubscriptionProcessor
         var localEpisodeCache = BuildLocalEpisodeCache(subscription);
 
         // Items skipped because they are in the download history: the candidates for a quality upgrade.
-        var downloadedItems = new List<ResultItemDto>();
+        var downloadedItems = new List<KnownDownload>();
 
         if (SecondaryAudioUrlHelper.AnyCrossResultDetectionEnabled(subscription.Download, subscription.Accessibility))
         {
@@ -383,10 +414,30 @@ public class SubscriptionProcessor : ISubscriptionProcessor
     }
 
     /// <summary>
+    /// Recognizes an item the broadcaster re-published: it is not in the download history by id or
+    /// URL (both changed), but it would be written to a file that is on disk and that this
+    /// subscription wrote before. One history lookup by path, no directory scan. Without this the
+    /// item was queued as new, its video skipped because the file exists - and the history then
+    /// recorded the new URL as if that quality had been downloaded.
+    /// </summary>
+    /// <returns>The existing file, or null.</returns>
+    private async Task<string?> FindRepublishedDownloadAsync(Subscription subscription, VideoInfo videoInfo)
+    {
+        var paths = _fileNameBuilderService.GenerateDownloadPaths(videoInfo, subscription, DownloadContext.Subscription);
+        if (paths is null || !paths.IsValid || !File.Exists(paths.MainFilePath))
+        {
+            return null;
+        }
+
+        var entry = await _downloadHistoryRepository.GetLatestByDownloadPathAsync(paths.MainFilePath, subscription.Id).ConfigureAwait(false);
+        return entry is null ? null : paths.MainFilePath;
+    }
+
+    /// <summary>
     /// Adds a quality-upgrade job for each already downloaded item that is now reachable in a better
     /// quality of the same length. Only when the subscription asks for it.
     /// </summary>
-    private async Task AddQualityUpgradesAsync(Subscription subscription, List<ResultItemDto> downloadedItems, List<DownloadJob> jobs, CancellationToken cancellationToken)
+    private async Task AddQualityUpgradesAsync(Subscription subscription, List<KnownDownload> downloadedItems, List<DownloadJob> jobs, CancellationToken cancellationToken)
     {
         if (!subscription.Download.UpgradeQuality)
         {

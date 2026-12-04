@@ -148,7 +148,7 @@ public sealed class QualityUpgradeServiceTests : IDisposable
     }
 
     private Task<IReadOnlyList<DownloadJob>> Run(params ResultItemDto[] items) =>
-        _service.BuildUpgradeJobsAsync(_subscription, items, CancellationToken.None);
+        _service.BuildUpgradeJobsAsync(_subscription, items.Select(i => new KnownDownload(i, null)).ToList(), CancellationToken.None);
 
     [Fact]
     public async Task BuildUpgradeJobsAsync_ShouldReplaceOnlyTheVideo_WhenTheLengthMatchesWithinOneFrame()
@@ -238,7 +238,7 @@ public sealed class QualityUpgradeServiceTests : IDisposable
         SetProbe(Hd, 1080, _length + TimeSpan.FromSeconds(2));
 
         // Act
-        var job = Assert.Single(await _service.BuildUpgradeJobsAsync(subscription, new[] { Bond("https://utstreaming.zdf.de/F1_hoh_deu_Bond.xml") }, CancellationToken.None));
+        var job = Assert.Single(await _service.BuildUpgradeJobsAsync(subscription, new[] { new KnownDownload(Bond("https://utstreaming.zdf.de/F1_hoh_deu_Bond.xml"), null) }, CancellationToken.None));
 
         // Assert
         Assert.True(job.ReplaceAsBundle);
@@ -389,10 +389,54 @@ public sealed class QualityUpgradeServiceTests : IDisposable
         var subscription = _subscription with { Download = new DownloadSettings { UpgradeQuality = upgradeQuality, SelectionOrder = order } };
 
         // Act
-        var jobs = await _service.BuildUpgradeJobsAsync(subscription, new[] { Bond() }, CancellationToken.None);
+        var jobs = await _service.BuildUpgradeJobsAsync(subscription, new[] { new KnownDownload(Bond(), null) }, CancellationToken.None);
 
         // Assert
         Assert.Equal(expectJob, jobs.Count == 1);
+    }
+
+    [Fact]
+    public async Task BuildUpgradeJobsAsync_ShouldUpgradeARepublishedItem_RecognizedByItsFile()
+    {
+        // Arrange: ZDF re-published the film ("/4/" instead of "/1/"), so MediathekView lists it under
+        // new ids and URLs the history has never seen. The files on disk were recognized by path.
+        AddEnglishTrack();
+        const string NewHd = "https://nrodlzdf-a.akamaihd.net/de/zdf/26/12/film/4/film_a1a2_6660k_p37v17.mp4";
+        const string NewLow = "https://rodlzdf-a.akamaihd.net/de/zdf/26/12/film/4/film_a1a2_808k_p11v17.mp4";
+        const string NewEngHd = "https://nrodlzdf-a.akamaihd.net/de/zdf/26/12/film/4/film_a3a4_6660k_p37v17.mp4";
+        var republished = Item("1348395", string.Empty, (NewHd, 3), (NewLow, 1));
+        var republishedEnglish = Item("1348474", string.Empty, (NewEngHd, 3));
+        SetProbe(NewHd, 1080, _length);
+        SetProbe(NewEngHd, 1080, _length);
+
+        // Act
+        var jobs = await _service.BuildUpgradeJobsAsync(
+            _subscription,
+            new[] { new KnownDownload(republished, _videoPath), new KnownDownload(republishedEnglish, _engPath) },
+            CancellationToken.None);
+
+        // Assert: the measured 270p decides; the English track is found through its file as well.
+        var job = Assert.Single(jobs);
+        Assert.Equal(NewHd, Assert.Single(job.DownloadItems, i => i.JobType == DownloadType.FFmpegDownload).SourceUrl);
+        var track = Assert.Single(job.DownloadItems, i => i.JobType == DownloadType.AudioExtraction);
+        Assert.Equal(NewEngHd, track.SourceUrl);
+        Assert.Equal("1348474", track.SourceItemId);
+    }
+
+    [Fact]
+    public async Task BuildUpgradeJobsAsync_ShouldNotReplaceARepublishedItem_WhenTheFileIsAlreadyAsSharp()
+    {
+        // Arrange: unknown quality on disk, and the measured file is already 1080p.
+        SetProbe(_videoPath, 1080, _length);
+        const string NewHd = "https://nrodlzdf-a.akamaihd.net/de/zdf/26/12/film/4/film_a1a2_6660k_p37v17.mp4";
+        SetProbe(NewHd, 1080, _length);
+        var republished = Item("1348395", string.Empty, (NewHd, 3));
+
+        // Act
+        var jobs = await _service.BuildUpgradeJobsAsync(_subscription, new[] { new KnownDownload(republished, _videoPath) }, CancellationToken.None);
+
+        // Assert
+        Assert.Empty(jobs);
     }
 
     [Fact]

@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Collections.ObjectModel;
+using System.IO;
 using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
@@ -1840,7 +1841,7 @@ namespace Jellyfin.Plugin.MediathekViewDL.Tests
                 .ReturnsAsync(true);
             var upgradeJob = new DownloadJob { ItemId = "bond-colt", Title = "Bond", ItemInfo = new VideoInfo { Title = "Bond" } };
             _qualityUpgradeServiceMock
-                .Setup(x => x.BuildUpgradeJobsAsync(subscription, It.Is<IReadOnlyList<ResultItemDto>>(l => l.Count == 1 && l[0].Id == "bond-colt"), It.IsAny<CancellationToken>()))
+                .Setup(x => x.BuildUpgradeJobsAsync(subscription, It.Is<IReadOnlyList<KnownDownload>>(l => l.Count == 1 && l[0].Item.Id == "bond-colt" && l[0].Path == null), It.IsAny<CancellationToken>()))
                 .ReturnsAsync(new[] { upgradeJob });
 
             // Act
@@ -1852,6 +1853,98 @@ namespace Jellyfin.Plugin.MediathekViewDL.Tests
             {
                 Assert.Same(upgradeJob, jobs[0]);
             }
+        }
+
+        [Theory]
+        [InlineData(true, 0, 1)]
+        [InlineData(false, 1, 0)]
+        public async Task GetJobsForSubscriptionAsync_ShouldRecognizeARepublishedItem_ByTheFileThisSubscriptionWrote(bool inHistoryByPath, int expectedNewJobs, int expectedKnown)
+        {
+            // Arrange: new id and URL, so the history does not know the item - but its file is on disk.
+            var path = Path.Combine(Path.GetTempPath(), $"republished_{Guid.NewGuid():N}.mkv");
+            File.WriteAllText(path, "old");
+            try
+            {
+                var item = new ResultItem { Id = "1348395", Title = "Bond", UrlVideo = "https://media.example/4/bond_3360k.mp4" };
+                _apiClientMock.Setup(x => x.SearchAsync(It.IsAny<ApiQueryDto>(), It.IsAny<CancellationToken>()))
+                    .ReturnsAsync(new ResultChannels
+                    {
+                        Results = new Collection<ResultItem> { item },
+                        QueryInfo = new QueryInfo { TotalResults = 1 }
+                    }.ToDto(new ApiQueryDto(), false));
+                _videoParserMock.Setup(x => x.ParseVideoInfo(It.IsAny<string>(), It.IsAny<string>(), It.IsAny<string>()))
+                    .Returns(new VideoInfo { Title = "Bond", Language = "deu" });
+                _fileNameBuilderServiceMock
+                    .Setup(x => x.GenerateDownloadPaths(It.IsAny<VideoInfo>(), It.IsAny<Subscription>(), It.IsAny<DownloadContext>(), It.IsAny<FileType?>()))
+                    .Returns(new DownloadPaths { DirectoryPath = Path.GetTempPath(), MainFilePath = path, SubtitleFilePath = path + ".ttml" });
+                var subscription = new Subscription { Name = "Film Englisch", Download = new DownloadSettings { UpgradeQuality = true } };
+                _downloadHistoryRepositoryMock
+                    .Setup(x => x.GetLatestByDownloadPathAsync(path, subscription.Id))
+                    .ReturnsAsync(inHistoryByPath ? new DownloadHistoryEntry { DownloadPath = path, ItemId = "old-id" } : null);
+                IReadOnlyList<KnownDownload>? known = null;
+                _qualityUpgradeServiceMock
+                    .Setup(x => x.BuildUpgradeJobsAsync(subscription, It.IsAny<IReadOnlyList<KnownDownload>>(), It.IsAny<CancellationToken>()))
+                    .Callback<Subscription, IReadOnlyList<KnownDownload>, CancellationToken>((_, list, _) => known = list)
+                    .ReturnsAsync(Array.Empty<DownloadJob>());
+
+                // Act
+                var jobs = await _processor.GetJobsForSubscriptionAsync(subscription, false, CancellationToken.None);
+
+                // Assert
+                Assert.Equal(expectedNewJobs, jobs.Count);
+                Assert.Equal(expectedKnown, known!.Count);
+                if (expectedKnown == 1)
+                {
+                    Assert.Equal(path, known[0].Path);
+                }
+            }
+            finally
+            {
+                File.Delete(path);
+            }
+        }
+
+        [Fact]
+        public async Task GetJobsForSubscriptionAsync_ShouldTellArteSeasonsApart_ByThePageUrl()
+        {
+            // Arrange: MediathekView titles every season's first episode "... - (1/8)"; only arte's
+            // page URL says which season it is.
+            const string Title = "Ashes to Ashes – Zurück in die 80er - (1/8)";
+            var items = new Collection<ResultItem>();
+            for (var season = 1; season <= 3; season++)
+            {
+                items.Add(new ResultItem
+                {
+                    Id = $"s{season}",
+                    Title = Title,
+                    Channel = "ARTE.DE",
+                    UrlVideo = $"https://arte.example/s{season}e1.mp4",
+                    UrlWebsite = $"https://www.arte.tv/de/videos/123331-0{season}-A/ashes-to-ashes-zurueck-in-die-80er-staffel-{season}-1-8/"
+                });
+            }
+
+            _apiClientMock.Setup(x => x.SearchAsync(It.IsAny<ApiQueryDto>(), It.IsAny<CancellationToken>()))
+                .ReturnsAsync(new ResultChannels { Results = items, QueryInfo = new QueryInfo { TotalResults = 3 } }.ToDto(new ApiQueryDto(), false));
+            _videoParserMock.Setup(x => x.ParseVideoInfo(It.IsAny<string>(), It.IsAny<string>(), It.IsAny<string>()))
+                .Returns(() => new VideoInfo { Title = Title, Language = "deu" });
+            var named = new List<VideoInfo>();
+            _fileNameBuilderServiceMock
+                .Setup(x => x.GenerateDownloadPaths(It.IsAny<VideoInfo>(), It.IsAny<Subscription>(), It.IsAny<DownloadContext>(), It.IsAny<FileType?>()))
+                .Returns((VideoInfo info, Subscription _, DownloadContext _, FileType? _) =>
+                {
+                    named.Add(info);
+                    return new DownloadPaths { DirectoryPath = "/tmp", MainFilePath = $"/tmp/S{info.SeasonNumber:D2}E{info.EpisodeNumber:D2} - {info.Title}.mkv", SubtitleFilePath = "/tmp/s.ttml" };
+                });
+
+            // Act
+            var jobs = await _processor.GetJobsForSubscriptionAsync(new Subscription { Name = "Ashes to Ashes" }, false, CancellationToken.None);
+
+            // Assert: three jobs, three different files.
+            Assert.Equal(3, jobs.Count);
+            Assert.Equal(
+                new[] { "/tmp/S01E01 - Ashes to Ashes – Zurück in die 80er.mkv", "/tmp/S02E01 - Ashes to Ashes – Zurück in die 80er.mkv", "/tmp/S03E01 - Ashes to Ashes – Zurück in die 80er.mkv" },
+                jobs.Select(j => j.DownloadItems.First().DestinationPath).OrderBy(p => p, StringComparer.Ordinal));
+            Assert.All(named, i => Assert.True(i.IsShow));
         }
 
         [Fact]

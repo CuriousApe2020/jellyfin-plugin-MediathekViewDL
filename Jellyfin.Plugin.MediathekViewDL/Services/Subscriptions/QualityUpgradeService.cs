@@ -51,6 +51,11 @@ namespace Jellyfin.Plugin.MediathekViewDL.Services.Subscriptions;
 public class QualityUpgradeService : IQualityUpgradeService
 {
     /// <summary>
+    /// The quality index of a file whose recorded URL is none of the item's current ones.
+    /// </summary>
+    private const int UnknownQuality = int.MinValue;
+
+    /// <summary>
     /// How much shorter a better version may be before it counts as possibly incomplete and is not
     /// used to replace a whole episode.
     /// </summary>
@@ -92,7 +97,7 @@ public class QualityUpgradeService : IQualityUpgradeService
     }
 
     /// <inheritdoc />
-    public async Task<IReadOnlyList<DownloadJob>> BuildUpgradeJobsAsync(Subscription subscription, IReadOnlyList<ResultItemDto> downloadedItems, CancellationToken cancellationToken)
+    public async Task<IReadOnlyList<DownloadJob>> BuildUpgradeJobsAsync(Subscription subscription, IReadOnlyList<KnownDownload> downloadedItems, CancellationToken cancellationToken)
     {
         var jobs = new List<DownloadJob>();
         var settings = subscription.Download;
@@ -108,14 +113,26 @@ public class QualityUpgradeService : IQualityUpgradeService
         // must not be upgraded a second time on their own afterwards.
         var claimed = new HashSet<string>(StringComparer.Ordinal);
         var audioOnly = new List<(ResultItemDto Item, List<DownloadHistoryEntry> Entries)>();
-        foreach (var item in downloadedItems)
+        var run = new RunItems(downloadedItems);
+        foreach (var (item, knownPath) in downloadedItems)
         {
             if (_rejections.IsRejected(item.Id))
             {
                 continue;
             }
 
-            var history = await _historyRepository.GetAllByItemIdAndSubscriptionIdAsync(item.Id, subscription.Id).ConfigureAwait(false);
+            // Recognized by its path (re-published under a new id): its history is the entry of that file.
+            IReadOnlyList<DownloadHistoryEntry> history;
+            if (knownPath is null)
+            {
+                history = await _historyRepository.GetAllByItemIdAndSubscriptionIdAsync(item.Id, subscription.Id).ConfigureAwait(false);
+            }
+            else
+            {
+                var entry = await _historyRepository.GetLatestByDownloadPathAsync(knownPath, subscription.Id).ConfigureAwait(false);
+                history = entry is null ? Array.Empty<DownloadHistoryEntry>() : new[] { entry };
+            }
+
             var videoEntries = history.Where(e => HasExtension(e.DownloadPath, _videoExtensions)).ToList();
             if (videoEntries.Count == 0)
             {
@@ -128,7 +145,7 @@ public class QualityUpgradeService : IQualityUpgradeService
                 continue;
             }
 
-            var job = await TryUpgradeVideoAsync(subscription, item, videoEntries, downloadedItems, cancellationToken).ConfigureAwait(false);
+            var job = await TryUpgradeVideoAsync(subscription, item, videoEntries, run, cancellationToken).ConfigureAwait(false);
             if (job is not null)
             {
                 jobs.Add(job);
@@ -205,7 +222,7 @@ public class QualityUpgradeService : IQualityUpgradeService
         Subscription subscription,
         ResultItemDto item,
         List<DownloadHistoryEntry> videoEntries,
-        IReadOnlyList<ResultItemDto> runItems,
+        RunItems runItems,
         CancellationToken cancellationToken)
     {
         var downloaded = FindDownloaded(item, videoEntries);
@@ -298,7 +315,7 @@ public class QualityUpgradeService : IQualityUpgradeService
         string url,
         TimeSpan length,
         double? frameRate,
-        IReadOnlyList<ResultItemDto> runItems,
+        RunItems runItems,
         CancellationToken cancellationToken)
     {
         var job = NewJob(item, downloaded.Entry, url);
@@ -342,7 +359,7 @@ public class QualityUpgradeService : IQualityUpgradeService
         string url,
         TimeSpan newLength,
         double? frameRate,
-        IReadOnlyList<ResultItemDto> runItems,
+        RunItems runItems,
         CancellationToken cancellationToken)
     {
         var videoPath = downloaded.Entry.DownloadPath;
@@ -486,7 +503,7 @@ public class QualityUpgradeService : IQualityUpgradeService
         string trackPath,
         TimeSpan length,
         double? frameRate,
-        IReadOnlyList<ResultItemDto> runItems,
+        RunItems runItems,
         bool onlyBetter,
         CancellationToken cancellationToken)
     {
@@ -507,7 +524,7 @@ public class QualityUpgradeService : IQualityUpgradeService
         }
         else
         {
-            var source = runItems.FirstOrDefault(i => i.Id == entry.ItemId);
+            var source = runItems.Find(entry.ItemId, trackPath);
             if (source is null)
             {
                 return (null, null, "is no longer offered by the broadcaster");
@@ -516,7 +533,9 @@ public class QualityUpgradeService : IQualityUpgradeService
             itemId = source.Id;
             var recordedQuality = FindQuality(source.VideoUrls, entry.VideoUrl);
             candidates = source.VideoUrls
-                .Where(v => !onlyBetter || (recordedQuality is int q && v.Quality > q))
+                // A recorded URL that is none of the current ones (re-published) leaves the quality on
+                // disk unknown; then the best version of the right length is taken.
+                .Where(v => !onlyBetter || recordedQuality is not int q || v.Quality > q)
                 .OrderByDescending(v => v.Quality)
                 .SelectMany(v => WithZdfMirror(v.Url))
                 .ToList();
@@ -571,13 +590,18 @@ public class QualityUpgradeService : IQualityUpgradeService
     private static Downloaded? FindDownloaded(ResultItemDto item, List<DownloadHistoryEntry> entries)
     {
         var path = entries[^1].DownloadPath;
-        return entries
+        var matched = entries
             .Where(e => string.Equals(e.DownloadPath, path, StringComparison.Ordinal))
             .Select(e => (Entry: e, Quality: FindQuality(item.VideoUrls, e.VideoUrl)))
             .Where(m => m.Quality is not null)
             .OrderBy(m => m.Quality)
             .Select(m => new Downloaded(m.Entry, m.Quality!.Value))
             .LastOrDefault();
+
+        // None of the recorded URLs is among the item's current ones (re-published with new URLs):
+        // the quality on disk is unknown, so every version is a candidate and the measured
+        // resolution decides.
+        return matched ?? new Downloaded(entries[^1], UnknownQuality);
     }
 
     /// <summary>
@@ -655,4 +679,29 @@ public class QualityUpgradeService : IQualityUpgradeService
     }
 
     private sealed record Downloaded(DownloadHistoryEntry Entry, int Quality);
+
+    /// <summary>
+    /// This run's already downloaded items, findable by id - and by file, for an item re-published
+    /// under a new id whose history entry still carries the old one.
+    /// </summary>
+    private sealed class RunItems
+    {
+        private readonly Dictionary<string, ResultItemDto> _byId = new(StringComparer.Ordinal);
+        private readonly Dictionary<string, ResultItemDto> _byPath = new(StringComparer.Ordinal);
+
+        public RunItems(IEnumerable<KnownDownload> known)
+        {
+            foreach (var (item, path) in known)
+            {
+                _byId.TryAdd(item.Id, item);
+                if (path is not null)
+                {
+                    _byPath.TryAdd(path, item);
+                }
+            }
+        }
+
+        public ResultItemDto? Find(string itemId, string path) =>
+            _byId.TryGetValue(itemId, out var byId) ? byId : _byPath.GetValueOrDefault(path);
+    }
 }
