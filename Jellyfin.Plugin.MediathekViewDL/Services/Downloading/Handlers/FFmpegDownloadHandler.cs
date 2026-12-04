@@ -1,11 +1,13 @@
 using System;
 using System.IO;
+using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
 using Jellyfin.Plugin.MediathekViewDL.CuriousApe2020Fork.Configuration;
 using Jellyfin.Plugin.MediathekViewDL.Services.Downloading.Clients;
 using Jellyfin.Plugin.MediathekViewDL.Services.Downloading.Helpers;
 using Jellyfin.Plugin.MediathekViewDL.Services.Downloading.Models;
+using Jellyfin.Plugin.MediathekViewDL.Services.Subscriptions;
 using MediaBrowser.Controller;
 using Microsoft.Extensions.Logging;
 
@@ -21,6 +23,7 @@ public class FFmpegDownloadHandler : IDownloadHandler
     private readonly IFFmpegService _ffmpegService;
     private readonly IConfigurationProvider _configProvider;
     private readonly IServerApplicationPaths _appPaths;
+    private readonly QualityUpgradeRejections _upgradeRejections;
 
     /// <summary>
     /// Initializes a new instance of the <see cref="FFmpegDownloadHandler"/> class.
@@ -29,16 +32,19 @@ public class FFmpegDownloadHandler : IDownloadHandler
     /// <param name="ffmpegService">The ffmpeg service.</param>
     /// <param name="configProvider">The configuration provider.</param>
     /// <param name="appPaths">The application paths.</param>
+    /// <param name="upgradeRejections">Quality upgrades turned down recently.</param>
     public FFmpegDownloadHandler(
         ILogger<FFmpegDownloadHandler> logger,
         IFFmpegService ffmpegService,
         IConfigurationProvider configProvider,
-        IServerApplicationPaths appPaths)
+        IServerApplicationPaths appPaths,
+        QualityUpgradeRejections upgradeRejections)
     {
         _logger = logger;
         _ffmpegService = ffmpegService;
         _configProvider = configProvider;
         _appPaths = appPaths;
+        _upgradeRejections = upgradeRejections;
     }
 
     /// <inheritdoc />
@@ -60,6 +66,11 @@ public class FFmpegDownloadHandler : IDownloadHandler
             if (!res)
             {
                 return false;
+            }
+
+            if (item.ReplaceFilePath is not null)
+            {
+                return await ReplaceAsync(item, job, tempPath, cancellationToken).ConfigureAwait(false);
             }
 
             File.Move(tempPath, item.DestinationPath);
@@ -88,6 +99,88 @@ public class FFmpegDownloadHandler : IDownloadHandler
                 {
                     _logger.LogWarning(ex, "Failed to delete temporary video file {TempPath}", tempPath);
                 }
+            }
+        }
+    }
+
+    /// <summary>
+    /// Puts a quality upgrade in place of the file it replaces. Checks the length of the finished
+    /// download once more (the stream was only probed before), carries over the subtitle and
+    /// attachment streams embedded in the old file, and only then swaps the files - with the old one
+    /// kept as a backup until the new one is in place.
+    /// </summary>
+    /// <returns>True if the old file was replaced; false leaves it untouched.</returns>
+    private async Task<bool> ReplaceAsync(DownloadItem item, DownloadJob job, string downloadedPath, CancellationToken cancellationToken)
+    {
+        var oldPath = item.ReplaceFilePath!;
+        if (!File.Exists(oldPath))
+        {
+            _logger.LogWarning("'{Path}' was to be replaced by a better quality but is gone; storing the new file in its place.", oldPath);
+            File.Move(downloadedPath, item.DestinationPath);
+            return true;
+        }
+
+        if (item.ExpectedDuration is TimeSpan expected)
+        {
+            var info = await _ffmpegService.GetMediaInfoAsync(downloadedPath, cancellationToken).ConfigureAwait(false);
+            if (info?.Duration is not TimeSpan actual || (actual - expected).Duration() > (item.DurationTolerance ?? UpgradeTolerance.For(null)))
+            {
+                _logger.LogWarning(
+                    "Not replacing '{Path}': the better-quality download is {Actual} long, the file on disk {Expected}. Keeping the existing file.",
+                    oldPath,
+                    info?.Duration,
+                    expected);
+                _upgradeRejections.Reject(job.ItemId, QualityUpgradeRejections.MismatchLifetime);
+                return false;
+            }
+        }
+
+        var oldProbe = await _ffmpegService.ExecuteFFmpegAsync(UpgradeStreamMerge.ProbeArguments(oldPath), cancellationToken, useProbe: true).ConfigureAwait(false);
+        var newProbe = await _ffmpegService.ExecuteFFmpegAsync(UpgradeStreamMerge.ProbeArguments(downloadedPath), cancellationToken, useProbe: true).ConfigureAwait(false);
+        if (oldProbe.ExitCode != 0 || newProbe.ExitCode != 0)
+        {
+            // Without knowing what the old file holds, replacing it could drop something.
+            _logger.LogWarning("Not replacing '{Path}': its streams could not be listed. Keeping the existing file.", oldPath);
+            return false;
+        }
+
+        var replacement = downloadedPath;
+        var muxedPath = TempFileHelper.GetTempFilePath(item.DestinationPath, ".mkv", _configProvider, _appPaths, _logger);
+        try
+        {
+            // Video and audio from the new download; subtitles, attachments and audio tracks in other
+            // languages from the old file - all copied, nothing re-encoded. The lengths match, so
+            // embedded subtitles stay in sync.
+            var args = UpgradeStreamMerge.BuildArguments(
+                UpgradeStreamMerge.Parse(newProbe.Output),
+                UpgradeStreamMerge.Parse(oldProbe.Output),
+                downloadedPath,
+                oldPath,
+                muxedPath);
+            if (args is not null)
+            {
+                var result = await _ffmpegService.ExecuteFFmpegAsync(args, cancellationToken).ConfigureAwait(false);
+                if (result.ExitCode != 0 || !File.Exists(muxedPath))
+                {
+                    _logger.LogWarning(
+                        "Not replacing '{Path}': its embedded subtitles and tracks could not be carried over to the better quality (ffmpeg exit code {ExitCode}). Keeping the existing file.",
+                        oldPath,
+                        result.ExitCode);
+                    return false;
+                }
+
+                replacement = muxedPath;
+            }
+
+            FileReplacement.Replace(replacement, item.DestinationPath);
+            _logger.LogInformation("Replaced '{Path}' with the better quality.", item.DestinationPath);
+            return true;
+        }
+        finally
+        {
+            if (File.Exists(muxedPath))
+            {
+                File.Delete(muxedPath);
             }
         }
     }

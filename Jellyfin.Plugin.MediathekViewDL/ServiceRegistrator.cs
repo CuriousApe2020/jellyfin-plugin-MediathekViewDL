@@ -59,10 +59,15 @@ namespace Jellyfin.Plugin.MediathekViewDL
             serviceCollection.AddHttpClient<IHlsLiveStreamDetector, HlsLiveStreamDetector>("MediathekViewDLFork.HlsLiveStreamDetector");
             serviceCollection.AddHttpClient<IHlsSubtitleTrackReader, HlsSubtitleTrackReader>("MediathekViewDLFork.HlsSubtitleTrackReader");
             serviceCollection.AddHttpClient<IArdSubtitleTrackReader, ArdSubtitleTrackReader>("MediathekViewDLFork.ArdSubtitleTrackReader");
+            serviceCollection.AddTransient<SubtitleJobBuilder>();
 
             // One store for the whole server: the resolver above is transient, and an answer is only
             // worth remembering if the next subscription run sees it.
             serviceCollection.AddSingleton(_ => new OriginalVersionLanguageCache(TimeProvider.System));
+
+            // Quality upgrades: the rejections are remembered across subscription runs.
+            serviceCollection.AddSingleton(_ => new QualityUpgradeRejections(TimeProvider.System));
+            serviceCollection.AddTransient<IQualityUpgradeService, QualityUpgradeService>();
 
             // Database
             serviceCollection.AddDbContext<MediathekViewDlDbContext>(options =>

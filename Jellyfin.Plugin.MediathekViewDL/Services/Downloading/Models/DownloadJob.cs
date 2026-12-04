@@ -1,4 +1,5 @@
 using System.Collections.Generic;
+using System.Collections.ObjectModel;
 using Jellyfin.Plugin.MediathekViewDL.Services.Media;
 using Jellyfin.Plugin.MediathekViewDL.Services.Metadata;
 
@@ -42,4 +43,18 @@ public class DownloadJob
     /// media files (matroska container via ffmpeg / .strm comment).
     /// </summary>
     public MediaMetadata? MediaMetadata { get; set; }
+
+    /// <summary>
+    /// Gets or sets a value indicating whether the job replaces a whole episode at once - video,
+    /// audio tracks and subtitles of a quality upgrade whose length differs from the files on disk.
+    /// Every file is written next to its destination first and only swapped in once all of them
+    /// arrived and the audio tracks match the new video's length; otherwise nothing is replaced.
+    /// </summary>
+    public bool ReplaceAsBundle { get; set; }
+
+    /// <summary>
+    /// Gets the files a bundle replacement deletes once it is in place: subtitles of the old
+    /// version the subscription no longer wants, which would no longer be in sync.
+    /// </summary>
+    public Collection<string> FilesToRemove { get; } = new();
 }

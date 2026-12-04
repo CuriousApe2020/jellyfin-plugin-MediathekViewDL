@@ -120,6 +120,7 @@ watch(() => props.subscription, (newVal) => {
         copy.Download.SelectionOrder = copy.Download.SelectionOrder || 'HighestToLowest'
         copy.Download.StrictResolution = copy.Download.StrictResolution ?? false
         copy.Download.SkipVideoQualityProbing = copy.Download.SkipVideoQualityProbing ?? true
+        copy.Download.UpgradeQuality = copy.Download.UpgradeQuality ?? false
         editedSub.value = copy
         // Reset active tab when a new subscription is opened
         activeTab.value = 'basic'
@@ -493,6 +494,12 @@ function updateDate(target, field, value) {
                             <input v-model="editedSub.Download.SkipVideoQualityProbing" type="checkbox"> Auflösung-Prüfung überspringen (schnelleres Einreihen)
                         </label>
                         <p class="field-desc">Vertraut der von der API geschätzten Qualität statt jedes Video per ffprobe zu prüfen — deutlich schnelleres Einreihen. Min-/Max-Height-Filter arbeiten dann mit Schätzwerten (HD=1080, Mitte=720, Niedrig=480).</p>
+                    </div>
+                    <div class="checkbox-field">
+                        <label>
+                            <input v-model="editedSub.Download.UpgradeQuality" :disabled="editedSub.Download.UseStreamingUrlFiles" type="checkbox"> Qualität automatisch verbessern
+                        </label>
+                        <p class="field-desc">Ist eine Folge nur in schlechterer Qualität angekommen (z.B. weil die HD-Datei des Senders gerade nicht erreichbar war), wird sie ersetzt, sobald eine höher aufgelöste Fassung erreichbar ist - samt Tonspur-Dateien wie der Originalversion (<code>.eng.mka</code>). <b>Gleich lang</b> (höchstens 1 Bild Unterschied): Untertitel-Dateien und in der Videodatei Eingebettetes bleiben. <b>Andere Länge</b>: alles wird nach den Einstellungen dieses Abos neu geladen - Video, Tonspuren, Untertitel - und erst ersetzt, wenn alles da ist und zusammenpasst. Liegt etwas daneben, das sich nicht neu laden lässt (eigene Untertitel, selbst eingebaute Spuren), bleibt die Folge unverändert. Nur bei "Höchste zuerst", nicht bei .strm-Dateien.</p>
                     </div>
                 </div>
 

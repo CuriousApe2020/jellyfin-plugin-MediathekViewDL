@@ -38,6 +38,7 @@ namespace Jellyfin.Plugin.MediathekViewDL.Tests
         private readonly Mock<IConfigurationProvider> _configurationProviderMock;
         private readonly Mock<IHlsSubtitleTrackReader> _subtitleTrackReaderMock = new();
         private readonly Mock<IArdSubtitleTrackReader> _ardSubtitleTrackReaderMock = new();
+        private readonly Mock<IQualityUpgradeService> _qualityUpgradeServiceMock = new();
         private readonly Mock<IDownloadQueueManager> _downloadQueueManagerMock;
         private readonly Mock<IOriginalVersionLanguageResolver> _originalVersionLanguageResolverMock;
         private readonly Mock<IUndefinedAudioLanguageBackfill> _undefinedAudioLanguageBackfillMock;
@@ -91,8 +92,8 @@ namespace Jellyfin.Plugin.MediathekViewDL.Tests
                 _originalVersionLanguageResolverMock.Object,
                 _undefinedAudioLanguageBackfillMock.Object,
                 _qualitySelector,
-                _subtitleTrackReaderMock.Object,
-                _ardSubtitleTrackReaderMock.Object
+                new SubtitleJobBuilder(_subtitleTrackReaderMock.Object, _ardSubtitleTrackReaderMock.Object, Mock.Of<ILogger<SubtitleJobBuilder>>()),
+                _qualityUpgradeServiceMock.Object
             );
         }
 
@@ -1820,6 +1821,39 @@ namespace Jellyfin.Plugin.MediathekViewDL.Tests
             Assert.Contains("/tmp/Film.deu.ttml", SubtitlePaths(jobs));
         }
 
+        [Theory]
+        [InlineData(true, 1)]
+        [InlineData(false, 0)]
+        public async Task GetJobsForSubscriptionAsync_ShouldOfferDownloadedItemsForAQualityUpgrade_OnlyWhenSwitchedOn(bool upgradeQuality, int expectedJobs)
+        {
+            // Arrange: the item is in the download history, so it is no new download.
+            var item = new ResultItem { Id = "bond-colt", Title = "Bond", UrlVideo = "https://media.example/bond_808k.mp4" };
+            _apiClientMock.Setup(x => x.SearchAsync(It.IsAny<ApiQueryDto>(), It.IsAny<CancellationToken>()))
+                .ReturnsAsync(new ResultChannels
+                {
+                    Results = new Collection<ResultItem> { item },
+                    QueryInfo = new QueryInfo { TotalResults = 1 }
+                }.ToDto(new ApiQueryDto(), false));
+            var subscription = new Subscription { Name = "Filme", Download = new DownloadSettings { UpgradeQuality = upgradeQuality } };
+            _downloadHistoryRepositoryMock
+                .Setup(x => x.ExistsByItemIdAndSubscriptionIdAsync("bond-colt", subscription.Id))
+                .ReturnsAsync(true);
+            var upgradeJob = new DownloadJob { ItemId = "bond-colt", Title = "Bond", ItemInfo = new VideoInfo { Title = "Bond" } };
+            _qualityUpgradeServiceMock
+                .Setup(x => x.BuildUpgradeJobsAsync(subscription, It.Is<IReadOnlyList<ResultItemDto>>(l => l.Count == 1 && l[0].Id == "bond-colt"), It.IsAny<CancellationToken>()))
+                .ReturnsAsync(new[] { upgradeJob });
+
+            // Act
+            var jobs = await _processor.GetJobsForSubscriptionAsync(subscription, false, CancellationToken.None);
+
+            // Assert
+            Assert.Equal(expectedJobs, jobs.Count);
+            if (expectedJobs == 1)
+            {
+                Assert.Same(upgradeJob, jobs[0]);
+            }
+        }
+
         [Fact]
         public void GetWantedSubtitleLanguages_ShouldCombineMainAndExtractedAudioLanguages()
         {
@@ -1829,7 +1863,7 @@ namespace Jellyfin.Plugin.MediathekViewDL.Tests
             job.DownloadItems.Add(new DownloadItem { JobType = DownloadType.SubtitleDownload, Language = "fra", DestinationPath = "a.fra.vtt" });
 
             // Act
-            var wanted = SubscriptionProcessor.GetWantedSubtitleLanguages(new DownloadSettings(), job, "de");
+            var wanted = SubtitleJobBuilder.GetWantedSubtitleLanguages(new DownloadSettings(), job, "de");
 
             // Assert
             Assert.Equal(new[] { "deu", "eng" }, wanted.OrderBy(l => l, StringComparer.Ordinal));
