@@ -18,6 +18,15 @@ artifacts:
 - "MediathekView.Api.CuriousApe2020Fork.dll"
 
 changelog: >
+  Fehlerbehebung: arte-Serien mit mehreren Staffeln (z.B. "Ashes to
+  Ashes", "Life on Mars") - MediathekView liefert die Titel ohne Staffel
+  ("... - (1/8)" fuer jede Staffel). Alle Staffeln einer Folge landeten in
+  derselben Datei, nur eine kam an, die anderen galten als geladen. Staffel
+  und Folge werden jetzt aus arte's Seitenadresse gelesen
+  ("...-staffel-3-1-8/"); die Folgen heissen S03E01 usw. Bereits
+  betroffene Abos: Verlauf zuruecksetzen (mit erweiterter
+  Duplikaterkennung), die alte Datei ohne Staffel entfernen.
+
   Fehlerbehebung: veroeffentlicht ein Sender eine Sendung neu (z.B. ZDF
   den James Bond unter ".../4/" statt ".../1/"), bekommt sie bei
   MediathekView eine neue ID und neue Adressen; der Download-Verlauf

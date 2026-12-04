@@ -270,6 +270,22 @@ public class SubscriptionProcessor : ISubscriptionProcessor
                 tempVideoInfo.Title = item.Title;
             }
 
+            // MediathekView drops the season from arte's series titles ("... - (1/8)" for every
+            // season); arte's page URL still has it ("...-staffel-3-1-8/"). Without it all seasons of
+            // an episode were written to the same file.
+            if (tempVideoInfo is { HasSeasonEpisodeNumbering: false }
+                && ArteEpisodeUrl.TryParse(item.UrlWebsite, out var arteSeason, out var arteEpisode))
+            {
+                tempVideoInfo.SeasonNumber = arteSeason;
+                tempVideoInfo.EpisodeNumber = arteEpisode;
+                tempVideoInfo.AbsoluteEpisodeNumber = null;
+                tempVideoInfo.IsShow = true;
+                if (!subscription.Metadata.KeepOriginalTitle)
+                {
+                    tempVideoInfo.Title = ArteEpisodeUrl.RemoveEpisodeCounter(tempVideoInfo.Title);
+                }
+            }
+
             await SetOvLanguageIfSetAsync(subscription, tempVideoInfo, item, cancellationToken).ConfigureAwait(false);
 
             if (tempVideoInfo != null && (subscription.Metadata.AppendDateToTitle || subscription.Metadata.AppendTimeToTitle))

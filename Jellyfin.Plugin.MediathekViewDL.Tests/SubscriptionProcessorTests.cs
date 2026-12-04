@@ -1905,6 +1905,49 @@ namespace Jellyfin.Plugin.MediathekViewDL.Tests
         }
 
         [Fact]
+        public async Task GetJobsForSubscriptionAsync_ShouldTellArteSeasonsApart_ByThePageUrl()
+        {
+            // Arrange: MediathekView titles every season's first episode "... - (1/8)"; only arte's
+            // page URL says which season it is.
+            const string Title = "Ashes to Ashes – Zurück in die 80er - (1/8)";
+            var items = new Collection<ResultItem>();
+            for (var season = 1; season <= 3; season++)
+            {
+                items.Add(new ResultItem
+                {
+                    Id = $"s{season}",
+                    Title = Title,
+                    Channel = "ARTE.DE",
+                    UrlVideo = $"https://arte.example/s{season}e1.mp4",
+                    UrlWebsite = $"https://www.arte.tv/de/videos/123331-0{season}-A/ashes-to-ashes-zurueck-in-die-80er-staffel-{season}-1-8/"
+                });
+            }
+
+            _apiClientMock.Setup(x => x.SearchAsync(It.IsAny<ApiQueryDto>(), It.IsAny<CancellationToken>()))
+                .ReturnsAsync(new ResultChannels { Results = items, QueryInfo = new QueryInfo { TotalResults = 3 } }.ToDto(new ApiQueryDto(), false));
+            _videoParserMock.Setup(x => x.ParseVideoInfo(It.IsAny<string>(), It.IsAny<string>(), It.IsAny<string>()))
+                .Returns(() => new VideoInfo { Title = Title, Language = "deu" });
+            var named = new List<VideoInfo>();
+            _fileNameBuilderServiceMock
+                .Setup(x => x.GenerateDownloadPaths(It.IsAny<VideoInfo>(), It.IsAny<Subscription>(), It.IsAny<DownloadContext>(), It.IsAny<FileType?>()))
+                .Returns((VideoInfo info, Subscription _, DownloadContext _, FileType? _) =>
+                {
+                    named.Add(info);
+                    return new DownloadPaths { DirectoryPath = "/tmp", MainFilePath = $"/tmp/S{info.SeasonNumber:D2}E{info.EpisodeNumber:D2} - {info.Title}.mkv", SubtitleFilePath = "/tmp/s.ttml" };
+                });
+
+            // Act
+            var jobs = await _processor.GetJobsForSubscriptionAsync(new Subscription { Name = "Ashes to Ashes" }, false, CancellationToken.None);
+
+            // Assert: three jobs, three different files.
+            Assert.Equal(3, jobs.Count);
+            Assert.Equal(
+                new[] { "/tmp/S01E01 - Ashes to Ashes – Zurück in die 80er.mkv", "/tmp/S02E01 - Ashes to Ashes – Zurück in die 80er.mkv", "/tmp/S03E01 - Ashes to Ashes – Zurück in die 80er.mkv" },
+                jobs.Select(j => j.DownloadItems.First().DestinationPath).OrderBy(p => p, StringComparer.Ordinal));
+            Assert.All(named, i => Assert.True(i.IsShow));
+        }
+
+        [Fact]
         public void GetWantedSubtitleLanguages_ShouldCombineMainAndExtractedAudioLanguages()
         {
             // Arrange
