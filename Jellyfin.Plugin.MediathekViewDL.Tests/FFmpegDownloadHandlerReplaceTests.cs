@@ -104,7 +104,7 @@ public sealed class FFmpegDownloadHandlerReplaceTests : IDisposable
     public async Task ExecuteAsync_ShouldReplaceTheOldFile_WhenItHasNoSubtitlesInside()
     {
         // Arrange
-        var (item, job) = Upgrade(_length + TimeSpan.FromSeconds(0.4));
+        var (item, job) = Upgrade(_length + TimeSpan.FromSeconds(0.03));
 
         // Act
         var ok = await _handler.ExecuteAsync(item, job, Mock.Of<IProgress<double>>(), CancellationToken.None);

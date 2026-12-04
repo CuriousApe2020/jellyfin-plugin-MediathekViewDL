@@ -222,7 +222,7 @@ public class FFmpegService : IFFmpegService
         string[] args =
         [
             "-v", "error",
-            "-show_entries", "stream=width,height,duration,codec_type:format=duration,size",
+            "-show_entries", "stream=width,height,duration,codec_type,avg_frame_rate:format=duration,size",
             "-of", "json",
             actualUrlOrPath
         ];
@@ -298,8 +298,29 @@ public class FFmpegService : IFFmpegService
             Width = videoStream?.Width,
             Height = videoStream?.Height,
             Duration = duration,
-            FileSize = fileSize
+            FileSize = fileSize,
+            FrameRate = ParseFrameRate(videoStream?.AvgFrameRate)
         };
+    }
+
+    /// <summary>
+    /// Reads ffprobe's frame rate fraction ("25/1", "30000/1001").
+    /// </summary>
+    /// <param name="fraction">The fraction as ffprobe prints it.</param>
+    /// <returns>Frames per second, or null when unknown ("0/0") or unreadable.</returns>
+    internal static double? ParseFrameRate(string? fraction)
+    {
+        var parts = fraction?.Split('/');
+        if (parts is not { Length: 2 }
+            || !double.TryParse(parts[0], NumberStyles.Float, CultureInfo.InvariantCulture, out var numerator)
+            || !double.TryParse(parts[1], NumberStyles.Float, CultureInfo.InvariantCulture, out var denominator)
+            || numerator <= 0
+            || denominator <= 0)
+        {
+            return null;
+        }
+
+        return numerator / denominator;
     }
 
     /// <inheritdoc />
@@ -589,6 +610,9 @@ public class FFmpegService : IFFmpegService
 
         [JsonPropertyName("codec_type")]
         public string? CodecType { get; init; }
+
+        [JsonPropertyName("avg_frame_rate")]
+        public string? AvgFrameRate { get; init; } // "25/1", "30000/1001", "0/0" when unknown
     }
 
     private sealed record FfprobeFormat

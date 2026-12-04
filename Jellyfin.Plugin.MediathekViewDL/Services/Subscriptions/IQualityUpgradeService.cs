@@ -1,3 +1,4 @@
+using System.Collections.Generic;
 using System.Threading;
 using System.Threading.Tasks;
 using Jellyfin.Plugin.MediathekViewDL.CuriousApe2020Fork.Configuration;
@@ -7,17 +8,17 @@ using MediathekView.Api.Models;
 namespace Jellyfin.Plugin.MediathekViewDL.Services.Subscriptions;
 
 /// <summary>
-/// Decides whether an already downloaded item should be replaced by a better quality.
+/// Decides which already downloaded items should be replaced by a better quality.
 /// </summary>
 public interface IQualityUpgradeService
 {
     /// <summary>
-    /// Builds a job that replaces the downloaded video of <paramref name="item"/> with a better
-    /// quality, if the subscription allows it and a better, equally long version is reachable.
+    /// Builds the jobs that replace downloaded episodes with a better quality, if the subscription
+    /// allows it and a better version is reachable.
     /// </summary>
-    /// <param name="subscription">The subscription the item was downloaded for.</param>
-    /// <param name="item">The search result, which is already in the subscription's download history.</param>
+    /// <param name="subscription">The subscription the items were downloaded for; its settings apply to anything fetched again.</param>
+    /// <param name="downloadedItems">The search results of this run that are already in the subscription's download history.</param>
     /// <param name="cancellationToken">The cancellation token.</param>
-    /// <returns>The upgrade job, or null when there is nothing to upgrade.</returns>
-    Task<DownloadJob?> TryBuildUpgradeJobAsync(Subscription subscription, ResultItemDto item, CancellationToken cancellationToken);
+    /// <returns>The upgrade jobs; empty when there is nothing to upgrade.</returns>
+    Task<IReadOnlyList<DownloadJob>> BuildUpgradeJobsAsync(Subscription subscription, IReadOnlyList<ResultItemDto> downloadedItems, CancellationToken cancellationToken);
 }

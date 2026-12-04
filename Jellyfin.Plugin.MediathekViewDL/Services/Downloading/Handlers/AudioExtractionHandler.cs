@@ -122,7 +122,7 @@ public class AudioExtractionHandler : IDownloadHandler
         if (item.ExpectedDuration is TimeSpan expected)
         {
             var info = await _ffmpegService.GetMediaInfoAsync(extractedPath, cancellationToken).ConfigureAwait(false);
-            if (info?.Duration is not TimeSpan actual || (actual - expected).Duration() > QualityUpgradeService.MaxDurationDifference)
+            if (info?.Duration is not TimeSpan actual || (actual - expected).Duration() > (item.DurationTolerance ?? UpgradeTolerance.For(null)))
             {
                 _logger.LogWarning(
                     "Not replacing '{Path}': the better-quality track is {Actual} long, the file on disk {Expected}. Keeping the existing file.",

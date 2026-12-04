@@ -42,6 +42,11 @@ public class DownloadItem
     public System.TimeSpan? ExpectedDuration { get; set; }
 
     /// <summary>
+    /// Gets or sets how far the length may differ from <see cref="ExpectedDuration"/> - one frame of the video.
+    /// </summary>
+    public System.TimeSpan? DurationTolerance { get; set; }
+
+    /// <summary>
     /// Gets or sets the type of operation to perform.
     /// </summary>
     public DownloadType JobType { get; set; }

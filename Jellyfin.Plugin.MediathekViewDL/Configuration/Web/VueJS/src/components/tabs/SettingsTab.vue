@@ -851,7 +851,7 @@ onMounted(() => {
           </div>
           <div class="checkbox-field">
             <label><input v-model="defUpgradeQuality" type="checkbox"> Qualität automatisch verbessern</label>
-            <p class="field-desc">Ist eine Folge nur in schlechterer Qualität angekommen (z.B. weil die HD-Datei des Senders gerade nicht erreichbar war), wird sie ersetzt, sobald eine bessere Fassung erreichbar ist. Nur wenn die neue Fassung höher aufgelöst ist und gleich lang (höchstens 1 Sekunde Unterschied) - sonst ist es vermutlich ein anderer Schnitt. Tonspur-Dateien (z.B. <code>.eng.mka</code>) werden genauso verbessert. Aus der alten Videodatei werden eingebettete Untertitel und selbst hinzugefügte Tonspuren in anderen Sprachen übernommen; Untertitel-Dateien neben dem Video bleiben unverändert. Nur bei "Höchste zuerst", nicht bei .strm-Dateien.</p>
+            <p class="field-desc">Ist eine Folge nur in schlechterer Qualität angekommen (z.B. weil die HD-Datei des Senders gerade nicht erreichbar war), wird sie ersetzt, sobald eine höher aufgelöste Fassung erreichbar ist - samt Tonspur-Dateien wie der Originalversion (<code>.eng.mka</code>). <b>Gleich lang</b> (höchstens 1 Bild Unterschied): Untertitel-Dateien und in der Videodatei Eingebettetes bleiben. <b>Andere Länge</b>: alles wird nach den Einstellungen dieses Abos neu geladen - Video, Tonspuren, Untertitel - und erst ersetzt, wenn alles da ist und zusammenpasst. Liegt etwas daneben, das sich nicht neu laden lässt (eigene Untertitel, selbst eingebaute Spuren), bleibt die Folge unverändert. Nur bei "Höchste zuerst", nicht bei .strm-Dateien.</p>
           </div>
 
           <div class="sub-section-title">Serien</div>

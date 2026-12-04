@@ -92,8 +92,7 @@ namespace Jellyfin.Plugin.MediathekViewDL.Tests
                 _originalVersionLanguageResolverMock.Object,
                 _undefinedAudioLanguageBackfillMock.Object,
                 _qualitySelector,
-                _subtitleTrackReaderMock.Object,
-                _ardSubtitleTrackReaderMock.Object,
+                new SubtitleJobBuilder(_subtitleTrackReaderMock.Object, _ardSubtitleTrackReaderMock.Object, Mock.Of<ILogger<SubtitleJobBuilder>>()),
                 _qualityUpgradeServiceMock.Object
             );
         }
@@ -1841,8 +1840,8 @@ namespace Jellyfin.Plugin.MediathekViewDL.Tests
                 .ReturnsAsync(true);
             var upgradeJob = new DownloadJob { ItemId = "bond-colt", Title = "Bond", ItemInfo = new VideoInfo { Title = "Bond" } };
             _qualityUpgradeServiceMock
-                .Setup(x => x.TryBuildUpgradeJobAsync(subscription, It.Is<ResultItemDto>(i => i.Id == "bond-colt"), It.IsAny<CancellationToken>()))
-                .ReturnsAsync(upgradeJob);
+                .Setup(x => x.BuildUpgradeJobsAsync(subscription, It.Is<IReadOnlyList<ResultItemDto>>(l => l.Count == 1 && l[0].Id == "bond-colt"), It.IsAny<CancellationToken>()))
+                .ReturnsAsync(new[] { upgradeJob });
 
             // Act
             var jobs = await _processor.GetJobsForSubscriptionAsync(subscription, false, CancellationToken.None);
@@ -1864,7 +1863,7 @@ namespace Jellyfin.Plugin.MediathekViewDL.Tests
             job.DownloadItems.Add(new DownloadItem { JobType = DownloadType.SubtitleDownload, Language = "fra", DestinationPath = "a.fra.vtt" });
 
             // Act
-            var wanted = SubscriptionProcessor.GetWantedSubtitleLanguages(new DownloadSettings(), job, "de");
+            var wanted = SubtitleJobBuilder.GetWantedSubtitleLanguages(new DownloadSettings(), job, "de");
 
             // Assert
             Assert.Equal(new[] { "deu", "eng" }, wanted.OrderBy(l => l, StringComparer.Ordinal));

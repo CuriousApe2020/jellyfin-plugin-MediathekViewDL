@@ -111,6 +111,20 @@ public class DbDownloadHistoryRepository : IDownloadHistoryRepository
     }
 
     /// <inheritdoc />
+    public async Task<DownloadHistoryEntry?> GetLatestByDownloadPathAsync(string downloadPath, Guid subscriptionId)
+    {
+        using var scope = _scopeFactory.CreateScope();
+        var context = scope.ServiceProvider.GetRequiredService<MediathekViewDlDbContext>();
+
+        return await context.DownloadHistory
+            .AsNoTracking()
+            .Where(e => e.DownloadPath == downloadPath && e.SubscriptionId == subscriptionId)
+            .OrderByDescending(e => e.Id)
+            .FirstOrDefaultAsync()
+            .ConfigureAwait(false);
+    }
+
+    /// <inheritdoc />
     public async Task<bool> ExistsByAnyUrlAndSubscriptionIdAsync(IEnumerable<string> videoUrls, Guid subscriptionId)
     {
         using var scope = _scopeFactory.CreateScope();

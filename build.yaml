@@ -21,15 +21,16 @@ changelog: >
   Neu: Qualitaet automatisch verbessern (Abo-Option im Reiter Download,
   auch als Abo-Standardwert; standardmaessig aus). Ist eine Folge nur in
   schlechterer Qualitaet angekommen - z.B. weil die HD-Datei des Senders
-  gerade nicht erreichbar war -, wird sie ersetzt, sobald eine bessere
-  Fassung erreichbar ist. Nur wenn die neue Fassung hoeher aufgeloest und
-  gleich lang ist (hoechstens 1 Sekunde Unterschied); die Laenge wird nach
-  dem Download noch einmal geprueft. Tonspur-Dateien (.eng.mka usw.)
-  werden ebenso verbessert. Aus der alten Videodatei werden eingebettete
-  Untertitel, Anhaenge (z.B. Schriften) und selbst hinzugefuegte Tonspuren
-  in anderen Sprachen uebernommen; Untertitel-Dateien neben dem Video
-  bleiben unveraendert. Die alte Datei wird erst ersetzt, wenn die neue
-  fertig ist.
+  gerade nicht erreichbar war -, wird sie ersetzt, sobald eine hoeher
+  aufgeloeste Fassung erreichbar ist, samt Tonspur-Dateien wie der
+  Originalversion.
+  Gleich lang (hoechstens 1 Bild Unterschied): Untertitel-Dateien und in
+  der Videodatei Eingebettetes bleiben.
+  Andere Laenge: alles wird nach den Einstellungen des Abos neu geladen
+  (Video, Tonspuren, Untertitel) und nur gemeinsam getauscht, wenn alles
+  angekommen ist und zusammenpasst. Laesst sich etwas nicht neu laden
+  (eigene Untertitel, selbst eingebaute Spuren), bleibt die Folge
+  unveraendert.
 
   Zuvor in 0.0.0.38:
   Fehlerbehebung: angekuendigte Sendungen (z.B. Sport) zeigen vor der

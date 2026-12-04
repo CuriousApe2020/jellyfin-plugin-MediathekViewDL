@@ -34,6 +34,11 @@ public record LocalMediaInfo
     public long? FileSize { get; init; }
 
     /// <summary>
+    /// Gets the frame rate of the video stream in frames per second, if there is one.
+    /// </summary>
+    public double? FrameRate { get; init; }
+
+    /// <summary>
     /// Checks if the media info is valid (all properties have values).
     /// </summary>
     /// <returns>Returns true if all properties have values.</returns>
