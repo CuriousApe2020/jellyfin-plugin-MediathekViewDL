@@ -7,6 +7,7 @@ using Jellyfin.Plugin.MediathekViewDL.Services.Downloading.Clients;
 using Jellyfin.Plugin.MediathekViewDL.Services.Downloading.Helpers;
 using Jellyfin.Plugin.MediathekViewDL.Services.Downloading.Models;
 using Jellyfin.Plugin.MediathekViewDL.Services.Media;
+using Jellyfin.Plugin.MediathekViewDL.Services.Subscriptions;
 using MediaBrowser.Controller;
 using Microsoft.Extensions.Logging;
 
@@ -21,6 +22,7 @@ public class AudioExtractionHandler : IDownloadHandler
     private readonly IFFmpegService _ffmpegService;
     private readonly IConfigurationProvider _configProvider;
     private readonly IServerApplicationPaths _appPaths;
+    private readonly QualityUpgradeRejections _upgradeRejections;
 
     /// <summary>
     /// Initializes a new instance of the <see cref="AudioExtractionHandler"/> class.
@@ -29,16 +31,19 @@ public class AudioExtractionHandler : IDownloadHandler
     /// <param name="ffmpegService">The ffmpeg service.</param>
     /// <param name="configProvider">The configuration provider.</param>
     /// <param name="appPaths">The application paths.</param>
+    /// <param name="upgradeRejections">Quality upgrades turned down recently.</param>
     public AudioExtractionHandler(
         ILogger<AudioExtractionHandler> logger,
         IFFmpegService ffmpegService,
         IConfigurationProvider configProvider,
-        IServerApplicationPaths appPaths)
+        IServerApplicationPaths appPaths,
+        QualityUpgradeRejections upgradeRejections)
     {
         _logger = logger;
         _ffmpegService = ffmpegService;
         _configProvider = configProvider;
         _appPaths = appPaths;
+        _upgradeRejections = upgradeRejections;
     }
 
     /// <inheritdoc />
@@ -73,6 +78,11 @@ public class AudioExtractionHandler : IDownloadHandler
                 return false;
             }
 
+            if (item.ReplaceFilePath is not null)
+            {
+                return await ReplaceAsync(item, job, tempPath, cancellationToken).ConfigureAwait(false);
+            }
+
             File.Move(tempPath, item.DestinationPath);
             return true;
         }
@@ -101,5 +111,31 @@ public class AudioExtractionHandler : IDownloadHandler
                 }
             }
         }
+    }
+
+    /// <summary>
+    /// Puts a better-quality audio track in place of the old file, after checking its length once more.
+    /// </summary>
+    /// <returns>True if the old file was replaced; false leaves it untouched.</returns>
+    private async Task<bool> ReplaceAsync(DownloadItem item, DownloadJob job, string extractedPath, CancellationToken cancellationToken)
+    {
+        if (item.ExpectedDuration is TimeSpan expected)
+        {
+            var info = await _ffmpegService.GetMediaInfoAsync(extractedPath, cancellationToken).ConfigureAwait(false);
+            if (info?.Duration is not TimeSpan actual || (actual - expected).Duration() > QualityUpgradeService.MaxDurationDifference)
+            {
+                _logger.LogWarning(
+                    "Not replacing '{Path}': the better-quality track is {Actual} long, the file on disk {Expected}. Keeping the existing file.",
+                    item.ReplaceFilePath,
+                    info?.Duration,
+                    expected);
+                _upgradeRejections.Reject(job.ItemId, QualityUpgradeRejections.MismatchLifetime);
+                return false;
+            }
+        }
+
+        FileReplacement.Replace(extractedPath, item.DestinationPath);
+        _logger.LogInformation("Replaced '{Path}' with the better quality.", item.DestinationPath);
+        return true;
     }
 }

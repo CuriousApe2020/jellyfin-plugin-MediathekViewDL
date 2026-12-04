@@ -24,10 +24,12 @@ changelog: >
   gerade nicht erreichbar war -, wird sie ersetzt, sobald eine bessere
   Fassung erreichbar ist. Nur wenn die neue Fassung hoeher aufgeloest und
   gleich lang ist (hoechstens 1 Sekunde Unterschied); die Laenge wird nach
-  dem Download noch einmal geprueft. In der Videodatei eingebettete
-  Untertitel (und Anhaenge wie Schriften) werden uebernommen, Untertitel-
-  und Tonspur-Dateien neben dem Video bleiben unveraendert. Die alte Datei
-  wird erst ersetzt, wenn die neue fertig ist.
+  dem Download noch einmal geprueft. Tonspur-Dateien (.eng.mka usw.)
+  werden ebenso verbessert. Aus der alten Videodatei werden eingebettete
+  Untertitel, Anhaenge (z.B. Schriften) und selbst hinzugefuegte Tonspuren
+  in anderen Sprachen uebernommen; Untertitel-Dateien neben dem Video
+  bleiben unveraendert. Die alte Datei wird erst ersetzt, wenn die neue
+  fertig ist.
 
   Zuvor in 0.0.0.38:
   Fehlerbehebung: angekuendigte Sendungen (z.B. Sport) zeigen vor der

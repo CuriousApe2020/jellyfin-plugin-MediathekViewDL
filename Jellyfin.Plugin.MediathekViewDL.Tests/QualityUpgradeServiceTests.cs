@@ -223,6 +223,73 @@ public sealed class QualityUpgradeServiceTests : IDisposable
         Assert.Null(job);
     }
 
+    [Fact]
+    public async Task TryBuildUpgradeJobAsync_ShouldUpgradeAnAudioTrackOfItsOwn_WhenSameLength()
+    {
+        // Arrange: ZDF's English version, a search result of its own stored only as "….eng.mka".
+        const string EngHd = "https://nrodlzdf-a.akamaihd.net/de/zdf/film_a3a4_6660k_p37v17.mp4";
+        const string EngLow = "https://rodlzdf-a.akamaihd.net/de/zdf/film_a3a4_808k_p11v17.mp4";
+        var mkaPath = Path.Combine(_directory, "James Bond 007 - Der Mann mit dem goldenen Colt.eng.mka");
+        File.WriteAllText(mkaPath, "low audio");
+        _historyMock
+            .Setup(h => h.GetAllByItemIdAndSubscriptionIdAsync("bond-colt-ov", _subscription.Id))
+            .ReturnsAsync(new[] { new DownloadHistoryEntry { Id = 9, ItemId = "bond-colt-ov", SubscriptionId = _subscription.Id, VideoUrl = EngLow, DownloadPath = mkaPath, Title = "Bond", Language = "deu" } });
+        SetProbe(mkaPath, 0, _length);
+        SetProbe(EngHd, 1080, _length + TimeSpan.FromSeconds(0.3));
+        var ov = Item() with
+        {
+            Id = "bond-colt-ov",
+            VideoUrls = new[] { new VideoUrlDto { Url = EngHd, Quality = 3 }, new VideoUrlDto { Url = EngLow, Quality = 1 } }
+        };
+
+        // Act
+        var job = await _service.TryBuildUpgradeJobAsync(_subscription, ov, CancellationToken.None);
+
+        // Assert
+        var item = Assert.Single(job!.DownloadItems);
+        Assert.Equal(DownloadType.AudioExtraction, item.JobType);
+        Assert.Equal(EngHd, item.SourceUrl);
+        Assert.Equal(mkaPath, item.ReplaceFilePath);
+        Assert.Equal("eng", item.Language);
+        Assert.False(item.IsAudioDescription);
+    }
+
+    [Fact]
+    public async Task TryBuildUpgradeJobAsync_ShouldTakeArdAudioTracksDerivedFromTheVideoAlong()
+    {
+        // Arrange: ARD derives the original version from the video URL ("_sendeton_" → "_originalversion_").
+        const string ArdLow = "https://media.ard.example/film_sendeton_480.mp4";
+        const string ArdHd = "https://media.ard.example/film_sendeton_1080.mp4";
+        const string OvLow = "https://media.ard.example/film_originalversion_480.mp4";
+        const string OvHd = "https://media.ard.example/film_originalversion_1080.mp4";
+        var mkaPath = Path.Combine(_directory, "Film.eng.mka");
+        File.WriteAllText(mkaPath, "low ov");
+        _historyMock
+            .Setup(h => h.GetAllByItemIdAndSubscriptionIdAsync("ard-film", _subscription.Id))
+            .ReturnsAsync(new[]
+            {
+                new DownloadHistoryEntry { Id = 1, ItemId = "ard-film", SubscriptionId = _subscription.Id, VideoUrl = ArdLow, DownloadPath = _videoPath, Title = "Film", Language = "deu" },
+                new DownloadHistoryEntry { Id = 2, ItemId = "ard-film", SubscriptionId = _subscription.Id, VideoUrl = OvLow, DownloadPath = mkaPath, Title = "Film", Language = "deu" },
+            });
+        SetProbe(ArdHd, 1080, _length);
+        SetProbe(OvHd, 1080, _length);
+        SetProbe(mkaPath, 0, _length);
+        var ard = Item() with
+        {
+            Id = "ard-film",
+            VideoUrls = new[] { new VideoUrlDto { Url = ArdHd, Quality = 3 }, new VideoUrlDto { Url = ArdLow, Quality = 1 } }
+        };
+
+        // Act
+        var job = await _service.TryBuildUpgradeJobAsync(_subscription, ard, CancellationToken.None);
+
+        // Assert
+        Assert.Equal(2, job!.DownloadItems.Count);
+        var track = Assert.Single(job.DownloadItems, i => i.JobType == DownloadType.AudioExtraction);
+        Assert.Equal(OvHd, track.SourceUrl);
+        Assert.Equal(mkaPath, track.ReplaceFilePath);
+    }
+
     [Theory]
     [InlineData(false, QualitySelectionOrder.HighestToLowest, false)]
     [InlineData(true, QualitySelectionOrder.LowestToHighest, false)]

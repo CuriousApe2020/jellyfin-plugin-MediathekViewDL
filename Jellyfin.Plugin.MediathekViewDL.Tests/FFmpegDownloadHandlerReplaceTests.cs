@@ -29,7 +29,8 @@ public sealed class FFmpegDownloadHandlerReplaceTests : IDisposable
     private readonly QualityUpgradeRejections _rejections = new(TimeProvider.System);
     private readonly FFmpegDownloadHandler _handler;
     private readonly List<string[]> _ffmpegCalls = new();
-    private string _oldStreamTypes = "video\naudio\n";
+    private string _oldTracks = "0,video\n1,audio,deu\n";
+    private string _newTracks = "0,video\n1,audio,deu\n";
 
     public FFmpegDownloadHandlerReplaceTests()
     {
@@ -63,7 +64,7 @@ public sealed class FFmpegDownloadHandlerReplaceTests : IDisposable
                 var list = args.ToArray();
                 if (useProbe)
                 {
-                    return Task.FromResult((0, _oldStreamTypes, string.Empty));
+                    return Task.FromResult((0, list[^1] == _videoPath ? _oldTracks : _newTracks, string.Empty));
                 }
 
                 _ffmpegCalls.Add(list);
@@ -119,7 +120,7 @@ public sealed class FFmpegDownloadHandlerReplaceTests : IDisposable
     public async Task ExecuteAsync_ShouldCarryOverEmbeddedSubtitles_WhenTheOldFileHasThem()
     {
         // Arrange
-        _oldStreamTypes = "video\naudio\nsubtitle\nsubtitle\n";
+        _oldTracks = "0,video\n1,audio,deu\n2,subtitle,deu\n3,subtitle,eng\n";
         var (item, job) = Upgrade(_length);
 
         // Act
@@ -129,11 +130,28 @@ public sealed class FFmpegDownloadHandlerReplaceTests : IDisposable
         Assert.True(ok);
         Assert.Equal("new 1080p + old subtitles", File.ReadAllText(_videoPath));
         var args = Assert.Single(_ffmpegCalls);
-        Assert.Contains("1:s?", args);
-        Assert.Contains("1:t?", args);
-        Assert.Contains("0:v", args);
+        Assert.Contains("1:2", args);
+        Assert.Contains("1:3", args);
+        Assert.Contains("0:0", args);
         Assert.Equal("copy", args[Array.IndexOf(args, "-c") + 1]);
         Assert.Equal(new[] { "Film.mkv" }, Directory.GetFiles(_directory).Select(Path.GetFileName));
+    }
+
+    [Fact]
+    public async Task ExecuteAsync_ShouldKeepTheOldFile_WhenItsTracksCannotBeListed()
+    {
+        // Arrange
+        _ffmpegMock
+            .Setup(f => f.ExecuteFFmpegAsync(It.Is<IEnumerable<string>>(a => a.Last() == _videoPath), It.IsAny<CancellationToken>(), true, It.IsAny<IProgress<double>?>()))
+            .ReturnsAsync((1, string.Empty, "probe failed"));
+        var (item, job) = Upgrade(_length);
+
+        // Act
+        var ok = await _handler.ExecuteAsync(item, job, Mock.Of<IProgress<double>>(), CancellationToken.None);
+
+        // Assert
+        Assert.False(ok);
+        Assert.Equal("old 270p", File.ReadAllText(_videoPath));
     }
 
     [Fact]
@@ -156,7 +174,7 @@ public sealed class FFmpegDownloadHandlerReplaceTests : IDisposable
     public async Task ExecuteAsync_ShouldKeepTheOldFile_WhenTheSubtitlesCannotBeCarriedOver()
     {
         // Arrange
-        _oldStreamTypes = "video\naudio\nsubtitle\n";
+        _oldTracks = "0,video\n1,audio,deu\n2,subtitle,deu\n";
         _ffmpegMock
             .Setup(f => f.ExecuteFFmpegAsync(It.IsAny<IEnumerable<string>>(), It.IsAny<CancellationToken>(), false, It.IsAny<IProgress<double>?>()))
             .ReturnsAsync((1, string.Empty, "merge failed"));

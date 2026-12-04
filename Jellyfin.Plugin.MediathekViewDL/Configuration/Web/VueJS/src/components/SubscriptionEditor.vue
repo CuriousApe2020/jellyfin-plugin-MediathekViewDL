@@ -499,7 +499,7 @@ function updateDate(target, field, value) {
                         <label>
                             <input v-model="editedSub.Download.UpgradeQuality" :disabled="editedSub.Download.UseStreamingUrlFiles" type="checkbox"> Qualität automatisch verbessern
                         </label>
-                        <p class="field-desc">Ist eine Folge nur in schlechterer Qualität angekommen (z.B. weil die HD-Datei des Senders gerade nicht erreichbar war), wird sie ersetzt, sobald eine bessere Fassung erreichbar ist. Nur wenn die neue Fassung höher aufgelöst ist und gleich lang (höchstens 1 Sekunde Unterschied) - sonst ist es vermutlich ein anderer Schnitt. In der Videodatei eingebettete Untertitel werden übernommen; Untertitel- und Tonspur-Dateien neben dem Video bleiben unverändert. Nur bei "Höchste zuerst", nicht bei .strm-Dateien.</p>
+                        <p class="field-desc">Ist eine Folge nur in schlechterer Qualität angekommen (z.B. weil die HD-Datei des Senders gerade nicht erreichbar war), wird sie ersetzt, sobald eine bessere Fassung erreichbar ist. Nur wenn die neue Fassung höher aufgelöst ist und gleich lang (höchstens 1 Sekunde Unterschied) - sonst ist es vermutlich ein anderer Schnitt. Tonspur-Dateien (z.B. <code>.eng.mka</code>) werden genauso verbessert. Aus der alten Videodatei werden eingebettete Untertitel und selbst hinzugefügte Tonspuren in anderen Sprachen übernommen; Untertitel-Dateien neben dem Video bleiben unverändert. Nur bei "Höchste zuerst", nicht bei .strm-Dateien.</p>
                     </div>
                 </div>
 

@@ -135,34 +135,35 @@ public class FFmpegDownloadHandler : IDownloadHandler
             }
         }
 
+        var oldProbe = await _ffmpegService.ExecuteFFmpegAsync(UpgradeStreamMerge.ProbeArguments(oldPath), cancellationToken, useProbe: true).ConfigureAwait(false);
+        var newProbe = await _ffmpegService.ExecuteFFmpegAsync(UpgradeStreamMerge.ProbeArguments(downloadedPath), cancellationToken, useProbe: true).ConfigureAwait(false);
+        if (oldProbe.ExitCode != 0 || newProbe.ExitCode != 0)
+        {
+            // Without knowing what the old file holds, replacing it could drop something.
+            _logger.LogWarning("Not replacing '{Path}': its streams could not be listed. Keeping the existing file.", oldPath);
+            return false;
+        }
+
         var replacement = downloadedPath;
         var muxedPath = TempFileHelper.GetTempFilePath(item.DestinationPath, ".mkv", _configProvider, _appPaths, _logger);
         try
         {
-            if (await HasStreamsToKeepAsync(oldPath, cancellationToken).ConfigureAwait(false))
+            // Video and audio from the new download; subtitles, attachments and audio tracks in other
+            // languages from the old file - all copied, nothing re-encoded. The lengths match, so
+            // embedded subtitles stay in sync.
+            var args = UpgradeStreamMerge.BuildArguments(
+                UpgradeStreamMerge.Parse(newProbe.Output),
+                UpgradeStreamMerge.Parse(oldProbe.Output),
+                downloadedPath,
+                oldPath,
+                muxedPath);
+            if (args is not null)
             {
-                // Video and audio from the new download, subtitles and attachments (e.g. fonts for
-                // styled subtitles) from the old file - all copied, nothing re-encoded. The lengths
-                // match, so embedded subtitles stay in sync.
-                string[] args =
-                [
-                    "-y",
-                    "-i", downloadedPath,
-                    "-i", oldPath,
-                    "-map", "0:v",
-                    "-map", "0:a?",
-                    "-map", "1:s?",
-                    "-map", "1:t?",
-                    "-map_metadata", "0",
-                    "-c", "copy",
-                    muxedPath
-                ];
-
                 var result = await _ffmpegService.ExecuteFFmpegAsync(args, cancellationToken).ConfigureAwait(false);
                 if (result.ExitCode != 0 || !File.Exists(muxedPath))
                 {
                     _logger.LogWarning(
-                        "Not replacing '{Path}': its embedded subtitles could not be carried over to the better quality (ffmpeg exit code {ExitCode}). Keeping the existing file.",
+                        "Not replacing '{Path}': its embedded subtitles and tracks could not be carried over to the better quality (ffmpeg exit code {ExitCode}). Keeping the existing file.",
                         oldPath,
                         result.ExitCode);
                     return false;
@@ -171,19 +172,7 @@ public class FFmpegDownloadHandler : IDownloadHandler
                 replacement = muxedPath;
             }
 
-            var backupPath = oldPath + ".mvdl-old";
-            File.Move(oldPath, backupPath, overwrite: true);
-            try
-            {
-                File.Move(replacement, item.DestinationPath);
-            }
-            catch
-            {
-                File.Move(backupPath, oldPath, overwrite: true);
-                throw;
-            }
-
-            File.Delete(backupPath);
+            FileReplacement.Replace(replacement, item.DestinationPath);
             _logger.LogInformation("Replaced '{Path}' with the better quality.", item.DestinationPath);
             return true;
         }
@@ -194,31 +183,5 @@ public class FFmpegDownloadHandler : IDownloadHandler
                 File.Delete(muxedPath);
             }
         }
-    }
-
-    /// <summary>
-    /// Checks whether a file holds subtitle or attachment streams that a replacement must keep.
-    /// </summary>
-    private async Task<bool> HasStreamsToKeepAsync(string path, CancellationToken cancellationToken)
-    {
-        string[] args =
-        [
-            "-v", "error",
-            "-show_entries", "stream=codec_type",
-            "-of", "csv=p=0",
-            path
-        ];
-
-        var result = await _ffmpegService.ExecuteFFmpegAsync(args, cancellationToken, useProbe: true).ConfigureAwait(false);
-        if (result.ExitCode != 0)
-        {
-            // Unknown contents: carry over whatever is there rather than risk dropping something.
-            return true;
-        }
-
-        return result.Output
-            .Split('\n', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
-            .Any(type => string.Equals(type, "subtitle", StringComparison.OrdinalIgnoreCase)
-                || string.Equals(type, "attachment", StringComparison.OrdinalIgnoreCase));
     }
 }

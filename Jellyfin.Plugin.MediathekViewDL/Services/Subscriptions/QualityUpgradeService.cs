@@ -85,108 +85,254 @@ public class QualityUpgradeService : IQualityUpgradeService
         if (!settings.UpgradeQuality
             || settings.UseStreamingUrlFiles
             || settings.SelectionOrder != QualitySelectionOrder.HighestToLowest
-            || subscription.IsVirtual)
+            || subscription.IsVirtual
+            || _rejections.IsRejected(item.Id))
         {
             return null;
         }
 
         var history = await _historyRepository.GetAllByItemIdAndSubscriptionIdAsync(item.Id, subscription.Id).ConfigureAwait(false);
         var videoEntries = history.Where(e => IsVideoFile(e.DownloadPath)).ToList();
-        if (videoEntries.Count == 0)
+        if (videoEntries.Count > 0)
+        {
+            return await TryUpgradeVideoAsync(subscription, item, videoEntries, history, cancellationToken).ConfigureAwait(false);
+        }
+
+        // An item stored only as an audio track: an original version or audio description found as
+        // a search result of its own and put next to another item's video (e.g. ZDF's "a3a4" English).
+        var audioEntries = history.Where(e => IsAudioFile(e.DownloadPath)).ToList();
+        return audioEntries.Count > 0
+            ? await TryUpgradeAudioTrackAsync(subscription, item, audioEntries, cancellationToken).ConfigureAwait(false)
+            : null;
+    }
+
+    private async Task<DownloadJob?> TryUpgradeVideoAsync(
+        Subscription subscription,
+        ResultItemDto item,
+        List<DownloadHistoryEntry> videoEntries,
+        IReadOnlyList<DownloadHistoryEntry> history,
+        CancellationToken cancellationToken)
+    {
+        var downloaded = FindDownloaded(item, videoEntries);
+        var better = await GetBetterCandidatesAsync(subscription, item, downloaded, cancellationToken).ConfigureAwait(false);
+        if (downloaded is null || better is null)
         {
             return null;
         }
 
-        var latest = videoEntries[^1];
-        var path = latest.DownloadPath;
-        var downloadedQuality = videoEntries
-            .Where(e => string.Equals(e.DownloadPath, path, StringComparison.Ordinal))
-            .Select(e => FindQuality(item.VideoUrls, e.VideoUrl))
-            .Max();
-
-        // Cheap test first: without a better quality index on offer, nothing needs probing.
-        if (downloadedQuality is null || !item.VideoUrls.Any(v => v.Quality > downloadedQuality))
-        {
-            return null;
-        }
-
-        if (!File.Exists(path))
-        {
-            return null;
-        }
-
-        var better = (await _qualitySelector.GetOrderedCandidatesAsync(item.VideoUrls, settings, cancellationToken).ConfigureAwait(false))
-            .Where(v => v.Quality > downloadedQuality)
-            .ToList();
-        if (better.Count == 0 || _rejections.IsRejected(item.Id))
-        {
-            return null;
-        }
-
-        var local = await _ffmpegService.GetMediaInfoAsync(path, cancellationToken).ConfigureAwait(false);
+        var local = await _ffmpegService.GetMediaInfoAsync(downloaded.Entry.DownloadPath, cancellationToken).ConfigureAwait(false);
         if (local?.Height is not int localHeight || local.Duration is not TimeSpan localDuration)
         {
-            _logger.LogDebug("Could not read resolution and length of '{Path}'; not checking it for a better quality.", path);
+            _logger.LogDebug("Could not read resolution and length of '{Path}'; not checking it for a better quality.", downloaded.Entry.DownloadPath);
             _rejections.Reject(item.Id, QualityUpgradeRejections.UnreachableLifetime);
             return null;
         }
 
         var anyReachable = false;
-        foreach (var candidate in better)
+        foreach (var url in better.SelectMany(c => WithZdfMirror(c.Url)))
         {
-            foreach (var url in WithZdfMirror(candidate.Url))
+            var remote = await _ffmpegService.GetMediaInfoAsync(url, cancellationToken).ConfigureAwait(false);
+            if (remote?.Height is not int remoteHeight || remote.Duration is not TimeSpan remoteDuration)
             {
-                var remote = await _ffmpegService.GetMediaInfoAsync(url, cancellationToken).ConfigureAwait(false);
-                if (remote?.Height is not int remoteHeight || remote.Duration is not TimeSpan remoteDuration)
-                {
-                    continue;
-                }
-
-                anyReachable = true;
-                var difference = (remoteDuration - localDuration).Duration();
-                if (remoteHeight <= localHeight)
-                {
-                    _logger.LogInformation(
-                        "Not upgrading '{Title}': '{Url}' is {RemoteHeight}p, the file on disk already {LocalHeight}p.",
-                        item.Title,
-                        url,
-                        remoteHeight,
-                        localHeight);
-                    continue;
-                }
-
-                if (difference > MaxDurationDifference)
-                {
-                    _logger.LogInformation(
-                        "Not upgrading '{Title}' to {RemoteHeight}p: its length differs from the file on disk by {Difference:0.0} s ({Remote} vs. {Local}), so it is probably another cut.",
-                        item.Title,
-                        remoteHeight,
-                        difference.TotalSeconds,
-                        remoteDuration,
-                        localDuration);
-                    continue;
-                }
-
-                _logger.LogInformation(
-                    "Upgrading '{Title}' from {LocalHeight}p to {RemoteHeight}p ('{Url}'), same length within {Difference:0.00} s.",
-                    item.Title,
-                    localHeight,
-                    remoteHeight,
-                    url,
-                    difference.TotalSeconds);
-
-                // Not again until this one ran: a run while the job still waits in the queue would
-                // otherwise queue the same upgrade a second time. Success updates the history, so
-                // the next look finds the better quality on disk anyway.
-                _rejections.Reject(item.Id, QualityUpgradeRejections.UnreachableLifetime);
-                return BuildJob(subscription, item, latest, url, localDuration);
+                continue;
             }
+
+            anyReachable = true;
+            if (remoteHeight <= localHeight)
+            {
+                _logger.LogInformation(
+                    "Not upgrading '{Title}': '{Url}' is {RemoteHeight}p, the file on disk already {LocalHeight}p.",
+                    item.Title,
+                    url,
+                    remoteHeight,
+                    localHeight);
+                continue;
+            }
+
+            if (!IsSameLength(item, remoteHeight + "p", remoteDuration, localDuration))
+            {
+                continue;
+            }
+
+            _logger.LogInformation(
+                "Upgrading '{Title}' from {LocalHeight}p to {RemoteHeight}p ('{Url}').",
+                item.Title,
+                localHeight,
+                remoteHeight,
+                url);
+
+            var job = NewJob(item, downloaded.Entry, url);
+            job.DownloadItems.Add(new DownloadItem
+            {
+                SourceUrl = url,
+                DestinationPath = downloaded.Entry.DownloadPath,
+                ReplaceFilePath = downloaded.Entry.DownloadPath,
+                ExpectedDuration = localDuration,
+                Language = job.ItemInfo.Language,
+                CleanAudioTrackLabel = subscription.Download.CleanAudioTrackLabels,
+                JobType = DownloadType.FFmpegDownload
+            });
+
+            await AddDerivedAudioTracksAsync(subscription, job, history, downloaded.Entry.VideoUrl, url, cancellationToken).ConfigureAwait(false);
+
+            // Not again until this one ran: a run while the job still waits in the queue would
+            // otherwise queue the same upgrade a second time. Success updates the history, so
+            // the next look finds the better quality on disk anyway.
+            _rejections.Reject(item.Id, QualityUpgradeRejections.UnreachableLifetime);
+            return job;
         }
 
-        _rejections.Reject(
-            item.Id,
-            anyReachable ? QualityUpgradeRejections.MismatchLifetime : QualityUpgradeRejections.UnreachableLifetime);
+        _rejections.Reject(item.Id, anyReachable ? QualityUpgradeRejections.MismatchLifetime : QualityUpgradeRejections.UnreachableLifetime);
         return null;
+    }
+
+    /// <summary>
+    /// Upgrades an item that was stored only as an audio track. Its quality index is the only measure
+    /// of "better" (an audio file has no resolution); the length check is the same as for videos.
+    /// </summary>
+    private async Task<DownloadJob?> TryUpgradeAudioTrackAsync(
+        Subscription subscription,
+        ResultItemDto item,
+        List<DownloadHistoryEntry> audioEntries,
+        CancellationToken cancellationToken)
+    {
+        var downloaded = FindDownloaded(item, audioEntries);
+        var better = await GetBetterCandidatesAsync(subscription, item, downloaded, cancellationToken).ConfigureAwait(false);
+        if (downloaded is null || better is null)
+        {
+            return null;
+        }
+
+        var path = downloaded.Entry.DownloadPath;
+        var local = await _ffmpegService.GetMediaInfoAsync(path, cancellationToken).ConfigureAwait(false);
+        if (local?.Duration is not TimeSpan localDuration)
+        {
+            _rejections.Reject(item.Id, QualityUpgradeRejections.UnreachableLifetime);
+            return null;
+        }
+
+        var anyReachable = false;
+        foreach (var url in better.SelectMany(c => WithZdfMirror(c.Url)))
+        {
+            var remote = await _ffmpegService.GetMediaInfoAsync(url, cancellationToken).ConfigureAwait(false);
+            if (remote?.Duration is not TimeSpan remoteDuration)
+            {
+                continue;
+            }
+
+            anyReachable = true;
+            if (!IsSameLength(item, "audio track", remoteDuration, localDuration))
+            {
+                continue;
+            }
+
+            _logger.LogInformation("Upgrading the audio track '{Path}' of '{Title}' to the better quality '{Url}'.", path, item.Title, url);
+            var job = NewJob(item, downloaded.Entry, url);
+            job.DownloadItems.Add(AudioTrackItem(subscription, path, url, localDuration));
+            _rejections.Reject(item.Id, QualityUpgradeRejections.UnreachableLifetime);
+            return job;
+        }
+
+        _rejections.Reject(item.Id, anyReachable ? QualityUpgradeRejections.MismatchLifetime : QualityUpgradeRejections.UnreachableLifetime);
+        return null;
+    }
+
+    /// <summary>
+    /// Adds the audio tracks derived from the video's own URL (ARD's "_sendeton_" pattern, see
+    /// <see cref="SecondaryAudioUrlHelper"/>) to an upgrade: their URL follows the video's quality,
+    /// so the better video URL leads to the better track.
+    /// </summary>
+    private async Task AddDerivedAudioTracksAsync(
+        Subscription subscription,
+        DownloadJob job,
+        IReadOnlyList<DownloadHistoryEntry> history,
+        string oldVideoUrl,
+        string newVideoUrl,
+        CancellationToken cancellationToken)
+    {
+        var oldCandidates = SecondaryAudioUrlHelper.DetectCandidates(oldVideoUrl);
+        var newCandidates = SecondaryAudioUrlHelper.DetectCandidates(newVideoUrl);
+        if (oldCandidates.Count == 0 || newCandidates.Count == 0)
+        {
+            return;
+        }
+
+        var latestPerFile = history
+            .Where(e => IsAudioFile(e.DownloadPath))
+            .GroupBy(e => e.DownloadPath, StringComparer.Ordinal)
+            .Select(g => g.Last());
+        foreach (var entry in latestPerFile)
+        {
+            var kind = oldCandidates.FirstOrDefault(c => string.Equals(c.Url, entry.VideoUrl, StringComparison.OrdinalIgnoreCase))?.Kind;
+            var newUrl = kind is null ? null : newCandidates.FirstOrDefault(c => c.Kind == kind)?.Url;
+            if (newUrl is null || !File.Exists(entry.DownloadPath))
+            {
+                continue;
+            }
+
+            var local = await _ffmpegService.GetMediaInfoAsync(entry.DownloadPath, cancellationToken).ConfigureAwait(false);
+            var remote = await _ffmpegService.GetMediaInfoAsync(newUrl, cancellationToken).ConfigureAwait(false);
+            if (local?.Duration is TimeSpan localDuration
+                && remote?.Duration is TimeSpan remoteDuration
+                && (remoteDuration - localDuration).Duration() <= MaxDurationDifference)
+            {
+                job.DownloadItems.Add(AudioTrackItem(subscription, entry.DownloadPath, newUrl, localDuration));
+            }
+        }
+    }
+
+    /// <summary>
+    /// Finds which of the item's video URLs is on disk: the best quality index among the URLs the
+    /// history recorded for the most recently written file.
+    /// </summary>
+    private static Downloaded? FindDownloaded(ResultItemDto item, List<DownloadHistoryEntry> entries)
+    {
+        var path = entries[^1].DownloadPath;
+        return entries
+            .Where(e => string.Equals(e.DownloadPath, path, StringComparison.Ordinal))
+            .Select(e => (Entry: e, Quality: FindQuality(item.VideoUrls, e.VideoUrl)))
+            .Where(m => m.Quality is not null)
+            .OrderBy(m => m.Quality)
+            .Select(m => new Downloaded(m.Entry, m.Quality!.Value))
+            .LastOrDefault();
+    }
+
+    /// <summary>
+    /// Returns the item's URLs of a higher quality index than the downloaded one, best first, or
+    /// null when there is nothing to check: no such URL (the cheap test that spares probing), or
+    /// the file is gone.
+    /// </summary>
+    private async Task<List<VideoUrlDto>?> GetBetterCandidatesAsync(Subscription subscription, ResultItemDto item, Downloaded? downloaded, CancellationToken cancellationToken)
+    {
+        if (downloaded is null
+            || !item.VideoUrls.Any(v => v.Quality > downloaded.Quality)
+            || !File.Exists(downloaded.Entry.DownloadPath))
+        {
+            return null;
+        }
+
+        var better = (await _qualitySelector.GetOrderedCandidatesAsync(item.VideoUrls, subscription.Download, cancellationToken).ConfigureAwait(false))
+            .Where(v => v.Quality > downloaded.Quality)
+            .ToList();
+        return better.Count > 0 ? better : null;
+    }
+
+    private bool IsSameLength(ResultItemDto item, string what, TimeSpan remoteDuration, TimeSpan localDuration)
+    {
+        var difference = (remoteDuration - localDuration).Duration();
+        if (difference <= MaxDurationDifference)
+        {
+            return true;
+        }
+
+        _logger.LogInformation(
+            "Not upgrading '{Title}' to the better {What}: its length differs from the file on disk by {Difference:0.0} s ({Remote} vs. {Local}), so it is probably another cut.",
+            item.Title,
+            what,
+            difference.TotalSeconds,
+            remoteDuration,
+            localDuration);
+        return false;
     }
 
     /// <summary>
@@ -222,31 +368,43 @@ public class QualityUpgradeService : IQualityUpgradeService
     private static bool IsVideoFile(string path) =>
         _videoExtensions.Contains(Path.GetExtension(path), StringComparer.OrdinalIgnoreCase);
 
-    private static DownloadJob BuildJob(Subscription subscription, ResultItemDto item, DownloadHistoryEntry downloaded, string url, TimeSpan expectedDuration)
+    private static bool IsAudioFile(string path) =>
+        string.Equals(Path.GetExtension(path), ".mka", StringComparison.OrdinalIgnoreCase);
+
+    private static DownloadJob NewJob(ResultItemDto item, DownloadHistoryEntry downloaded, string url)
     {
         var language = string.IsNullOrWhiteSpace(downloaded.Language) ? "deu" : downloaded.Language;
         var title = string.IsNullOrWhiteSpace(downloaded.Title) ? item.Title : downloaded.Title;
         var videoInfo = new VideoInfo { Title = title, Language = language };
-
-        var job = new DownloadJob
+        return new DownloadJob
         {
             ItemId = item.Id,
             Title = title,
             ItemInfo = videoInfo,
             MediaMetadata = MediaMetadataFactory.Create(item, url, null, videoInfo),
         };
+    }
 
-        job.DownloadItems.Add(new DownloadItem
+    /// <summary>
+    /// Builds the replacement of an audio track file. Its language and kind come from its own name
+    /// ("Title.eng.mka", "Title [AD].deu.mka"), which is how it was written in the first place.
+    /// </summary>
+    private static DownloadItem AudioTrackItem(Subscription subscription, string path, string url, TimeSpan expectedDuration)
+    {
+        var name = Path.GetFileNameWithoutExtension(path);
+        var language = LanguageCodes.Normalize(Path.GetExtension(name).TrimStart('.')) ?? "und";
+        return new DownloadItem
         {
             SourceUrl = url,
-            DestinationPath = downloaded.DownloadPath,
-            ReplaceFilePath = downloaded.DownloadPath,
+            DestinationPath = path,
+            ReplaceFilePath = path,
             ExpectedDuration = expectedDuration,
             Language = language,
+            IsAudioDescription = name.Contains("[AD]", StringComparison.Ordinal),
             CleanAudioTrackLabel = subscription.Download.CleanAudioTrackLabels,
-            JobType = DownloadType.FFmpegDownload
-        });
-
-        return job;
+            JobType = DownloadType.AudioExtraction
+        };
     }
+
+    private sealed record Downloaded(DownloadHistoryEntry Entry, int Quality);
 }
