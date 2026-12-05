@@ -24,6 +24,12 @@ public partial class LanguageVersionSync : ILanguageVersionSync
     /// <summary>Length of a checkpoint in the reference, in seconds.</summary>
     internal const double Window = 240;
 
+    /// <summary>
+    /// Length of a checkpoint when the other version is read over the network: films cut often
+    /// enough for two minutes, and every second is downloaded from the broadcaster.
+    /// </summary>
+    internal const double NetworkWindow = 120;
+
     /// <summary>Extra searched in the other version at the start: how much more it may have up front.</summary>
     internal const double StartMargin = 120;
 
@@ -47,7 +53,11 @@ public partial class LanguageVersionSync : ILanguageVersionSync
     }
 
     /// <inheritdoc />
-    public async Task<SyncVerdict> MeasureAsync(string referencePath, string otherPath, CancellationToken cancellationToken)
+    public Task<SyncVerdict> MeasureAsync(string referencePath, string otherPath, CancellationToken cancellationToken) =>
+        MeasureAsync(referencePath, otherPath, Window, cancellationToken);
+
+    /// <inheritdoc />
+    public async Task<SyncVerdict> MeasureAsync(string referencePath, string otherPath, double window, CancellationToken cancellationToken)
     {
         var reference = await _ffmpegService.GetMediaInfoAsync(referencePath, cancellationToken).ConfigureAwait(false);
         var other = await _ffmpegService.GetMediaInfoAsync(otherPath, cancellationToken).ConfigureAwait(false);
@@ -69,9 +79,9 @@ public partial class LanguageVersionSync : ILanguageVersionSync
 
         var offsets = new List<double?>();
         double? startOffset = null;
-        foreach (var from in CheckpointStarts(length))
+        foreach (var from in CheckpointStarts(length, window))
         {
-            var to = Math.Min(from + Window, length);
+            var to = Math.Min(from + window, length);
             double searchFrom, searchTo;
             if (offsets.Count == 0)
             {
@@ -109,20 +119,21 @@ public partial class LanguageVersionSync : ILanguageVersionSync
     /// thirds and end; a short film is split in two halves instead.
     /// </summary>
     /// <param name="length">The reference length in seconds.</param>
+    /// <param name="window">The checkpoint length in seconds.</param>
     /// <returns>The checkpoint starts in film order.</returns>
-    internal static IReadOnlyList<double> CheckpointStarts(double length)
+    internal static IReadOnlyList<double> CheckpointStarts(double length, double window = Window)
     {
-        if (length <= 2 * Window)
+        if (length <= 2 * window)
         {
             return [0, length / 2];
         }
 
-        if (length <= 4 * Window)
+        if (length <= 4 * window)
         {
-            return [0, length - Window];
+            return [0, length - window];
         }
 
-        return [0, (length / 3) - (Window / 2), (2 * length / 3) - (Window / 2), length - Window];
+        return [0, (length / 3) - (window / 2), (2 * length / 3) - (window / 2), length - window];
     }
 
     /// <summary>

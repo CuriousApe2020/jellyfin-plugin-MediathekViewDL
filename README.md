@@ -200,7 +200,11 @@ Sprachfassungen eines Films kommen in den Mediatheken oft als eigene Einträge, 
 2. **Ein Versatz für den ganzen Film** (auch 0): die Tonspur wird um ihn verschoben **in die `.mkv` eingebaut**, ohne Neukodierung - eingebaut, weil Jellyfin eine separate `.mka` immer bei 0 beginnen lässt und ein Versatz darin verloren ginge. Die Spur trägt Sprache, das Kennzeichen Originalfassung bzw. Audiodeskription und die Quelle.
 3. **Anders geschnitten** oder **nicht messbar**: die Sprachfassung bleibt als **eigenes Video** daneben, z.B. `Film - Englisch.mkv`. Jellyfin zeigt sie als Version desselben Films bzw. derselben Folge - die Sprache wählt man beim Abspielen über die Version.
 
-Bei eingeschalteter **Qualität automatisch verbessern** werden außerdem `.eng.mka`-Dateien früherer Versionen geprüft, deren Sprachfassung noch angeboten wird (als Auftrag in der Download-Warteschlange): passt ein Versatz, wird die vorhandene Datei verschoben in die `.mkv` eingebaut (ohne erneuten Download), sonst kommt die Sprachfassung als eigenes Video. Ließ sich nichts messen, wird nach einer Woche erneut geprüft.
+Bei eingeschalteter **Qualität automatisch verbessern** werden außerdem `.eng.mka`-Dateien früherer Versionen geprüft - auch von Sendungen, die nicht mehr in der Mediathek stehen (als Auftrag in der Download-Warteschlange):
+
+* Zuerst **über den Ton**, nur mit den Dateien auf der Platte: Musik und Geräusche sind in allen Sprachfassungen gleich, nur die Stimmen unterscheiden sich. Wo etwas einsetzt (Musik, eine Tür, ein Schuss), springt die Lautstärke in beiden Spuren im selben Moment; verglichen wird am Anfang, bei einem und zwei Dritteln und am Ende. Es wird **nichts heruntergeladen**.
+* Nur wenn der Ton keinen eindeutigen, überall gleichen Versatz ergibt und die Sendung noch angeboten wird: **über das Bild**, in der kleinsten Qualitätsstufe und in kurzen Abschnitten von den Servern des Senders gelesen (grob 100-150 MB pro Spur).
+* Passt ein Versatz, wird die vorhandene Datei verschoben in die `.mkv` eingebaut (ohne erneuten Download); ist die Fassung anders geschnitten, kommt sie als eigenes Video. Ließ sich nichts messen, bleibt die Datei und wird nach einer Woche erneut geprüft.
 
 ### 📥 Downloads
 (Tab: *Downloads*)

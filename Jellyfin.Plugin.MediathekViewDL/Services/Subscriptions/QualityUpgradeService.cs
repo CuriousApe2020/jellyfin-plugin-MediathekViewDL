@@ -189,7 +189,7 @@ public class QualityUpgradeService : IQualityUpgradeService
             }
         }
 
-        jobs.AddRange(await PlanResyncJobsAsync(subscription, downloadedItems, run, claimed).ConfigureAwait(false));
+        jobs.AddRange(await PlanResyncJobsAsync(subscription, run, claimed).ConfigureAwait(false));
         return jobs;
     }
 
@@ -372,62 +372,57 @@ public class QualityUpgradeService : IQualityUpgradeService
 
     /// <summary>
     /// Plans the synchronisation of audio track files the plugin stored next to a video (".eng.mka")
-    /// without checking how they line up with it. Measuring happens in the queued job, not here: it
-    /// decodes a few minutes of both, which would hold up the subscription run.
+    /// without checking how they line up with it - every such file of the subscription, also of
+    /// programmes no longer offered: those are synchronised by sound alone. Measuring happens in the
+    /// queued job, not here: it decodes a few minutes of both, which would hold up the subscription run.
     /// </summary>
-    private async Task<List<DownloadJob>> PlanResyncJobsAsync(Subscription subscription, IReadOnlyList<KnownDownload> downloadedItems, RunItems runItems, HashSet<string> claimed)
+    private async Task<List<DownloadJob>> PlanResyncJobsAsync(Subscription subscription, RunItems runItems, HashSet<string> claimed)
     {
         var jobs = new List<DownloadJob>();
         var planned = new HashSet<string>(StringComparer.Ordinal);
-        foreach (var (item, _) in downloadedItems)
+        var history = await _historyRepository.GetBySubscriptionIdAsync(subscription.Id).ConfigureAwait(false);
+        foreach (var entry in history ?? [])
         {
-            var history = await _historyRepository.GetAllByItemIdAndSubscriptionIdAsync(item.Id, subscription.Id).ConfigureAwait(false);
-            foreach (var entry in history ?? [])
+            var path = entry.DownloadPath;
+            if (!IsAudioFile(path)
+                || claimed.Contains(path)
+                || !planned.Add(path)
+                || _rejections.IsRejected(AudioResyncHandler.RejectionKey(path))
+                || !File.Exists(path)
+                || AudioExtractionHandler.FindVideoNextTo(path) is null)
             {
-                var path = entry.DownloadPath;
-                if (!IsAudioFile(path)
-                    || claimed.Contains(path)
-                    || !planned.Add(path)
-                    || _rejections.IsRejected(AudioResyncHandler.RejectionKey(path))
-                    || !File.Exists(path)
-                    || AudioExtractionHandler.FindVideoNextTo(path) is null)
-                {
-                    continue;
-                }
-
-                // Measured against what the track came from; the search result supplies the language
-                // version itself, should it turn out to be cut differently.
-                var source = runItems.Find(entry.ItemId, path);
-                var best = source is null ? null : Best(source);
-                var sourceUrl = !string.IsNullOrWhiteSpace(entry.VideoUrl)
-                    ? entry.VideoUrl
-                    : source?.VideoUrls.OrderBy(v => v.Quality).Select(v => v.Url).FirstOrDefault();
-                if (sourceUrl is null || best is null)
-                {
-                    continue;
-                }
-
-                var track = AudioTrackItem(subscription, path, sourceUrl, TimeSpan.Zero, null);
-                var title = string.IsNullOrWhiteSpace(entry.Title) ? item.Title : entry.Title;
-                var job = new DownloadJob { ItemId = entry.ItemId, Title = title, ItemInfo = new VideoInfo { Title = title, Language = "deu" } };
-                job.DownloadItems.Add(new DownloadItem
-                {
-                    SourceUrl = sourceUrl,
-                    FallbackSourceUrls = best.Value.Fallbacks.Prepend(best.Value.Url).ToList(),
-                    DestinationPath = path,
-                    ReplaceFilePath = path,
-                    Language = track.Language,
-                    IsAudioDescription = track.IsAudioDescription,
-                    CleanAudioTrackLabel = track.CleanAudioTrackLabel,
-                    SourceItemId = entry.ItemId,
-                    JobType = DownloadType.AudioResync
-                });
-                jobs.Add(job);
-
-                // Not again until this one ran.
-                _rejections.Reject(AudioResyncHandler.RejectionKey(path), QualityUpgradeRejections.UnreachableLifetime);
-                _logger.LogInformation("Checking whether '{Track}' is in sync with its video; queued.", path);
+                continue;
             }
+
+            // Should the sound not line up clearly, the picture is compared - in the smallest version,
+            // read in short stretches; the best version is at hand should it turn out to be cut
+            // differently. Without a source still offered, only the sound is used.
+            var source = runItems.Find(entry.ItemId, path);
+            var best = source is null ? null : Best(source);
+            var smallest = source?.VideoUrls.OrderBy(v => v.Quality).Select(v => v.Url).FirstOrDefault();
+            var measureUrl = smallest ?? entry.VideoUrl ?? string.Empty;
+            var fallbacks = best is { } b ? b.Fallbacks.Prepend(b.Url).ToList() : new List<string>();
+
+            var track = AudioTrackItem(subscription, path, measureUrl, TimeSpan.Zero, null);
+            var title = string.IsNullOrWhiteSpace(entry.Title) ? Path.GetFileNameWithoutExtension(path) : entry.Title;
+            var job = new DownloadJob { ItemId = entry.ItemId, Title = title, ItemInfo = new VideoInfo { Title = title, Language = "deu" } };
+            job.DownloadItems.Add(new DownloadItem
+            {
+                SourceUrl = measureUrl,
+                FallbackSourceUrls = fallbacks,
+                DestinationPath = path,
+                ReplaceFilePath = path,
+                Language = track.Language,
+                IsAudioDescription = track.IsAudioDescription,
+                CleanAudioTrackLabel = track.CleanAudioTrackLabel,
+                SourceItemId = entry.ItemId,
+                JobType = DownloadType.AudioResync
+            });
+            jobs.Add(job);
+
+            // Not again until this one ran.
+            _rejections.Reject(AudioResyncHandler.RejectionKey(path), QualityUpgradeRejections.UnreachableLifetime);
+            _logger.LogInformation("Checking whether '{Track}' is in sync with its video; queued.", path);
         }
 
         return jobs;

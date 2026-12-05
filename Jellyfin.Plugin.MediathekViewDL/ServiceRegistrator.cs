@@ -98,6 +98,7 @@ namespace Jellyfin.Plugin.MediathekViewDL
             serviceCollection.AddTransient<IFFmpegService, FFmpegService>();
             serviceCollection.AddTransient<ILanguageVersionSync, LanguageVersionSync>();
             serviceCollection.AddTransient<IAudioTrackEmbedder, AudioTrackEmbedder>();
+            serviceCollection.AddTransient<IAudioTrackSync, AudioTrackSync>();
             serviceCollection.AddTransient<IFileDownloader, FileDownloader>();
             serviceCollection.AddTransient<IVideoQualitySelector, VideoQualitySelector>();
             serviceCollection.AddTransient<ISubscriptionProcessor, SubscriptionProcessor>();

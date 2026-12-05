@@ -34,9 +34,13 @@ changelog: >
   zuerst erscheint.
 
   Neu: versetzte .eng.mka frueherer Versionen werden bei der Suche nach
-  besseren Versionen geprueft und repariert - verschoben eingebaut ohne
-  erneuten Download, oder als eigene Sprachversion, wenn anders
-  geschnitten.
+  besseren Versionen geprueft und repariert - auch von Sendungen, die
+  nicht mehr angeboten werden. Zuerst ueber den Ton, nur mit den Dateien
+  auf der Platte (Musik und Geraeusche sind in allen Sprachen gleich);
+  nur wenn das nicht eindeutig ist, ueber das Bild in der kleinsten
+  Qualitaetsstufe und kurzen Abschnitten vom Sender. Passt ein Versatz,
+  wird die vorhandene Datei verschoben eingebaut, ohne erneuten Download;
+  ist die Fassung anders geschnitten, kommt sie als eigene Version.
 
   Geaendert: abgelehnte Qualitaetsverbesserungen werden nach 7 statt 30
   Tagen erneut geprueft.

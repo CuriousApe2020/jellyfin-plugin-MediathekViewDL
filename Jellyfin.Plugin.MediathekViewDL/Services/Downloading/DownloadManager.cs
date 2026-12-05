@@ -96,7 +96,9 @@ public class DownloadManager : IDownloadManager
 
             try
             {
-                if (!await TryResolveValidUrlAsync(item, cancellationToken).ConfigureAwait(false))
+                // A resync works on files on disk first; its source may be gone from the Mediathek
+                // (the track is then synchronised by sound alone), so its URL is not required here.
+                if (item.JobType != DownloadType.AudioResync && !await TryResolveValidUrlAsync(item, cancellationToken).ConfigureAwait(false))
                 {
                     _logger.LogError("Invalid URL: {Url}", item.SourceUrl);
                     overallSuccess = false;

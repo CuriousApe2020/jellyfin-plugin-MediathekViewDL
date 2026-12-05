@@ -163,6 +163,9 @@ public sealed class QualityUpgradeServiceTests : IDisposable
         _historyMock
             .Setup(h => h.GetLatestByDownloadPathAsync(path, _subscription.Id))
             .ReturnsAsync(entry);
+        _historyMock
+            .Setup(h => h.GetBySubscriptionIdAsync(_subscription.Id))
+            .ReturnsAsync(() => _history.Values.SelectMany(e => e).ToList());
     }
 
     private void AddEnglishTrack()
@@ -521,17 +524,20 @@ public sealed class QualityUpgradeServiceTests : IDisposable
     }
 
     [Fact]
-    public async Task BuildUpgradeJobsAsync_ShouldNotQueueASyncCheck_WhenTheLanguageVersionIsNoLongerOffered()
+    public async Task BuildUpgradeJobsAsync_ShouldQueueASyncCheckBySoundAlone_WhenTheLanguageVersionIsNoLongerOffered()
     {
         // Arrange
         Record("bond", HdMirror, _videoPath);
         AddEnglishTrack();
 
         // Act: the English item is not among this run's results.
-        var jobs = await Run(Bond());
+        var job = Assert.Single(await Run(Bond()));
 
-        // Assert
-        Assert.Empty(jobs);
+        // Assert: no best version to fall back on - the sound decides, or the recorded source.
+        var item = Assert.Single(job.DownloadItems);
+        Assert.Equal(DownloadType.AudioResync, item.JobType);
+        Assert.Equal(EngLow, item.SourceUrl);
+        Assert.Empty(item.FallbackSourceUrls!);
     }
 
     [Fact]

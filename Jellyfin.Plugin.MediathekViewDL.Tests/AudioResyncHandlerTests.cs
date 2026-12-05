@@ -26,6 +26,7 @@ public sealed class AudioResyncHandlerTests : IDisposable
     private readonly string _videoPath;
     private readonly string _trackPath;
     private readonly Mock<IFFmpegService> _ffmpegMock = new();
+    private readonly Mock<IAudioTrackSync> _soundMock = new();
     private readonly Mock<ILanguageVersionSync> _syncMock = new();
     private readonly Mock<IAudioTrackEmbedder> _embedderMock = new();
     private readonly QualityUpgradeRejections _rejections = new(TimeProvider.System);
@@ -59,11 +60,17 @@ public sealed class AudioResyncHandlerTests : IDisposable
                 return Task.FromResult(true);
             });
 
+        // By default the sound does not line up clearly, so the picture decides.
+        _soundMock
+            .Setup(s => s.MeasureAsync(It.IsAny<string>(), It.IsAny<string>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(SyncVerdict.Unknown);
+
         _handler = new AudioResyncHandler(
             Mock.Of<ILogger<AudioResyncHandler>>(),
             _ffmpegMock.Object,
             configProvider.Object,
             Mock.Of<IServerApplicationPaths>(),
+            _soundMock.Object,
             _syncMock.Object,
             _embedderMock.Object,
             _rejections);
@@ -91,7 +98,7 @@ public sealed class AudioResyncHandlerTests : IDisposable
     }
 
     private void SetVerdict(SyncVerdict verdict) =>
-        _syncMock.Setup(s => s.MeasureAsync(_videoPath, RecordedUrl, It.IsAny<CancellationToken>())).ReturnsAsync(verdict);
+        _syncMock.Setup(s => s.MeasureAsync(_videoPath, RecordedUrl, LanguageVersionSync.NetworkWindow, It.IsAny<CancellationToken>())).ReturnsAsync(verdict);
 
     [Fact]
     public async Task ExecuteAsync_ShouldBuildTheTrackFileIntoTheVideoMovedByTheOffset_WithoutDownloadingAgain()
@@ -148,5 +155,39 @@ public sealed class AudioResyncHandlerTests : IDisposable
         Assert.Equal("english audio", File.ReadAllText(_trackPath));
         Assert.Equal("german", File.ReadAllText(_videoPath));
         Assert.True(_rejections.IsRejected(AudioResyncHandler.RejectionKey(_trackPath)));
+    }
+
+    [Fact]
+    public async Task ExecuteAsync_ShouldSynchroniseBySound_WithoutReadingAnythingFromTheBroadcaster()
+    {
+        // Arrange
+        var (item, job) = Job();
+        _soundMock.Setup(s => s.MeasureAsync(_videoPath, _trackPath, It.IsAny<CancellationToken>())).ReturnsAsync(SyncVerdict.Constant(2.361, [2.36, 2.361]));
+
+        // Act
+        var ok = await _handler.ExecuteAsync(item, job, Mock.Of<IProgress<double>>(), CancellationToken.None);
+
+        // Assert
+        Assert.True(ok);
+        Assert.False(File.Exists(_trackPath));
+        _embedderMock.Verify(e => e.EmbedAsync(It.Is<EmbedAudioRequest>(r => r.Offset == 2.361 && r.SourcePath == _trackPath), It.IsAny<CancellationToken>()));
+        _syncMock.Verify(s => s.MeasureAsync(It.IsAny<string>(), It.IsAny<string>(), It.IsAny<double>(), It.IsAny<CancellationToken>()), Times.Never());
+    }
+
+    [Fact]
+    public async Task ExecuteAsync_ShouldLeaveTheTrack_WhenTheSoundIsUnclearAndTheSourceIsNoLongerOffered()
+    {
+        // Arrange
+        var (item, job) = Job();
+        item.SourceUrl = string.Empty;
+
+        // Act
+        var ok = await _handler.ExecuteAsync(item, job, Mock.Of<IProgress<double>>(), CancellationToken.None);
+
+        // Assert
+        Assert.True(ok);
+        Assert.Equal("english audio", File.ReadAllText(_trackPath));
+        Assert.True(_rejections.IsRejected(AudioResyncHandler.RejectionKey(_trackPath)));
+        _syncMock.Verify(s => s.MeasureAsync(It.IsAny<string>(), It.IsAny<string>(), It.IsAny<double>(), It.IsAny<CancellationToken>()), Times.Never());
     }
 }

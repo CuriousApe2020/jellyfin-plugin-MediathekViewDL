@@ -16,4 +16,15 @@ public interface ILanguageVersionSync
     /// <param name="cancellationToken">The cancellation token.</param>
     /// <returns>How the two relate in time.</returns>
     Task<SyncVerdict> MeasureAsync(string referencePath, string otherPath, CancellationToken cancellationToken);
+
+    /// <summary>
+    /// Compares the picture of <paramref name="otherPath"/> with that of <paramref name="referencePath"/>
+    /// using checkpoints of the given length (shorter when the other version is read over the network).
+    /// </summary>
+    /// <param name="referencePath">The video the audio is to be added to (file or URL).</param>
+    /// <param name="otherPath">The language version whose audio is to be added (file or URL).</param>
+    /// <param name="window">Length of a checkpoint in seconds.</param>
+    /// <param name="cancellationToken">The cancellation token.</param>
+    /// <returns>How the two relate in time.</returns>
+    Task<SyncVerdict> MeasureAsync(string referencePath, string otherPath, double window, CancellationToken cancellationToken);
 }

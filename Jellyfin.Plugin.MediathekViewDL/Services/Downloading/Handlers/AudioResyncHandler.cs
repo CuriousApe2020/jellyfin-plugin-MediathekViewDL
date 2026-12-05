@@ -19,9 +19,10 @@ namespace Jellyfin.Plugin.MediathekViewDL.Services.Downloading.Handlers;
 /// <remarks>
 /// Earlier versions stored the audio of another language version as ".eng.mka" next to the video
 /// without checking how the two line up - a version with a few seconds more at the start ran out of
-/// sync. The track file holds the source's audio unchanged, so it can be built into the video moved
-/// by the measured offset without downloading it again; only a differently cut source is downloaded,
-/// as a version of its own.
+/// sync. The offset is measured by sound first, from the files on disk; only when that is not clear is
+/// the source's picture read from the broadcaster. The track file holds the source's audio unchanged,
+/// so it is built into the video moved by the offset without downloading it again; only a differently
+/// cut source is downloaded, as a version of its own.
 /// </remarks>
 public class AudioResyncHandler : IDownloadHandler
 {
@@ -29,6 +30,7 @@ public class AudioResyncHandler : IDownloadHandler
     private readonly IFFmpegService _ffmpegService;
     private readonly IConfigurationProvider _configProvider;
     private readonly IServerApplicationPaths _appPaths;
+    private readonly IAudioTrackSync _soundSync;
     private readonly ILanguageVersionSync _sync;
     private readonly IAudioTrackEmbedder _embedder;
     private readonly QualityUpgradeRejections _rejections;
@@ -40,7 +42,8 @@ public class AudioResyncHandler : IDownloadHandler
     /// <param name="ffmpegService">The ffmpeg service.</param>
     /// <param name="configProvider">The configuration provider.</param>
     /// <param name="appPaths">The application paths.</param>
-    /// <param name="sync">Measures how the source is shifted against the video.</param>
+    /// <param name="soundSync">Measures the offset by sound, from the files on disk.</param>
+    /// <param name="sync">Measures how the source is shifted against the video, by picture.</param>
     /// <param name="embedder">Builds the track into the video.</param>
     /// <param name="rejections">Remembers tracks that could not be measured, so they are not tried every run.</param>
     public AudioResyncHandler(
@@ -48,6 +51,7 @@ public class AudioResyncHandler : IDownloadHandler
         IFFmpegService ffmpegService,
         IConfigurationProvider configProvider,
         IServerApplicationPaths appPaths,
+        IAudioTrackSync soundSync,
         ILanguageVersionSync sync,
         IAudioTrackEmbedder embedder,
         QualityUpgradeRejections rejections)
@@ -56,6 +60,7 @@ public class AudioResyncHandler : IDownloadHandler
         _ffmpegService = ffmpegService;
         _configProvider = configProvider;
         _appPaths = appPaths;
+        _soundSync = soundSync;
         _sync = sync;
         _embedder = embedder;
         _rejections = rejections;
@@ -82,7 +87,24 @@ public class AudioResyncHandler : IDownloadHandler
             return true;
         }
 
-        var verdict = await _sync.MeasureAsync(videoPath, item.SourceUrl, cancellationToken).ConfigureAwait(false);
+        // 1. By sound, from the files on disk: music and effects are the same in every language.
+        //    Nothing is downloaded, and it works for programmes no longer in the Mediathek.
+        var bySound = await _soundSync.MeasureAsync(videoPath, trackPath, cancellationToken).ConfigureAwait(false);
+        if (bySound.Kind == SyncKind.Constant)
+        {
+            return await BuildInAsync(item, videoPath, trackPath, language, bySound.Offset, cancellationToken).ConfigureAwait(false);
+        }
+
+        // 2. By picture, read from the broadcaster in short stretches - only when sound was not clear
+        //    and the source is still offered.
+        if (string.IsNullOrWhiteSpace(item.SourceUrl))
+        {
+            _logger.LogInformation("Leaving '{Track}' as it is for now: its sound did not line up clearly with '{Video}', and its source is no longer offered.", trackPath, videoPath);
+            _rejections.Reject(RejectionKey(trackPath), QualityUpgradeRejections.MismatchLifetime);
+            return true;
+        }
+
+        var verdict = await _sync.MeasureAsync(videoPath, item.SourceUrl, LanguageVersionSync.NetworkWindow, cancellationToken).ConfigureAwait(false);
         switch (verdict.Kind)
         {
             case SyncKind.Constant:
