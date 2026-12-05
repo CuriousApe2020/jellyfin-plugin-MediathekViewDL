@@ -56,6 +56,12 @@ public class QualityUpgradeService : IQualityUpgradeService
     private const int UnknownQuality = int.MinValue;
 
     /// <summary>
+    /// How much higher the audio bit rate must be to count as better when the quality on disk is
+    /// unknown - the file on disk is a Matroska copy, measured a few percent high.
+    /// </summary>
+    private const double MinAudioBitRateGain = 1.1;
+
+    /// <summary>
     /// How much shorter a better version may be before it counts as possibly incomplete and is not
     /// used to replace a whole episode.
     /// </summary>
@@ -485,6 +491,24 @@ public class QualityUpgradeService : IQualityUpgradeService
                     remoteDuration,
                     localDuration);
                 continue;
+            }
+
+            // An audio file has no resolution: when the history does not say which version is on
+            // disk (backfilled by the duplicate detection, or re-published with new URLs), only a
+            // clearly higher bit rate shows the other one is better. Without this every such track
+            // was downloaded again in the best version, even where that was already on disk.
+            if (downloaded.Quality == UnknownQuality
+                && !(local.AudioBitRate is long localRate && remote.AudioBitRate is long remoteRate && remoteRate > localRate * MinAudioBitRateGain))
+            {
+                _logger.LogInformation(
+                    "Not upgrading the audio track '{Path}': which version is on disk is unknown, and '{Url}' is not measurably better ({Remote} bit/s, the file {Local} bit/s).",
+                    path,
+                    url,
+                    remote.AudioBitRate,
+                    local.AudioBitRate);
+
+                // The candidates come best first: a lower one will not be better either.
+                break;
             }
 
             _logger.LogInformation("Upgrading the audio track '{Path}' of '{Title}' to the better quality '{Url}'.", path, item.Title, url);

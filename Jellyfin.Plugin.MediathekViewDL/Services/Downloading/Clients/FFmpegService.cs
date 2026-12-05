@@ -223,7 +223,7 @@ public class FFmpegService : IFFmpegService
         string[] args =
         [
             "-v", "error",
-            "-show_entries", "stream=width,height,duration,codec_type,avg_frame_rate:format=duration,size",
+            "-show_entries", "stream=width,height,duration,codec_type,avg_frame_rate,bit_rate:format=duration,size,bit_rate",
             "-of", "json",
             actualUrlOrPath
         ];
@@ -300,7 +300,8 @@ public class FFmpegService : IFFmpegService
             Height = videoStream?.Height,
             Duration = duration,
             FileSize = fileSize,
-            FrameRate = ParseFrameRate(videoStream?.AvgFrameRate)
+            FrameRate = ParseFrameRate(videoStream?.AvgFrameRate),
+            AudioBitRate = ParseAudioBitRate(result.Streams, format)
         };
     }
 
@@ -609,6 +610,30 @@ public class FFmpegService : IFFmpegService
         }
     }
 
+    /// <summary>
+    /// The first audio stream's bit rate. An MP4 states it per stream; a Matroska file copied from
+    /// one does not, so for an audio-only file the overall bit rate stands in (a few percent higher
+    /// for the container).
+    /// </summary>
+    private static long? ParseAudioBitRate(List<FfprobeStream> streams, FfprobeFormat? format)
+    {
+        var audio = streams.FirstOrDefault(s => s.CodecType == "audio");
+        if (audio is null)
+        {
+            return null;
+        }
+
+        if (long.TryParse(audio.BitRate, NumberStyles.None, CultureInfo.InvariantCulture, out var streamRate) && streamRate > 0)
+        {
+            return streamRate;
+        }
+
+        var audioOnly = streams.All(s => s.CodecType == "audio");
+        return audioOnly && long.TryParse(format?.BitRate, NumberStyles.None, CultureInfo.InvariantCulture, out var formatRate) && formatRate > 0
+            ? formatRate
+            : null;
+    }
+
     // Helper classes for JSON deserialization of ffprobe output
     private sealed record FfprobeOutput
     {
@@ -635,6 +660,9 @@ public class FFmpegService : IFFmpegService
 
         [JsonPropertyName("avg_frame_rate")]
         public string? AvgFrameRate { get; init; } // "25/1", "30000/1001", "0/0" when unknown
+
+        [JsonPropertyName("bit_rate")]
+        public string? BitRate { get; init; }
     }
 
     private sealed record FfprobeFormat
@@ -644,6 +672,9 @@ public class FFmpegService : IFFmpegService
 
         [JsonPropertyName("size")]
         public string? Size { get; init; } // Size as string
+
+        [JsonPropertyName("bit_rate")]
+        public string? BitRate { get; init; }
     }
 
     private sealed record ParseResult

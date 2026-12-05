@@ -348,6 +348,51 @@ public sealed class QualityUpgradeServiceTests : IDisposable
         Assert.Equal(_engPath, track.ReplaceFilePath);
     }
 
+    private void SetAudioProbe(string urlOrPath, long audioBitRate)
+    {
+        _ffmpegMock
+            .Setup(f => f.GetMediaInfoAsync(urlOrPath, It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new LocalMediaInfo { FilePath = urlOrPath, Height = 1080, Duration = _length, FrameRate = 25, AudioBitRate = audioBitRate });
+    }
+
+    [Fact]
+    public async Task BuildUpgradeJobsAsync_ShouldNotUpgradeAnAudioTrackOfUnknownQuality_WhenTheBetterOneIsNotMeasurablyBetter()
+    {
+        // Arrange: the duplicate detection backfilled the history without a URL. The track on disk
+        // (Matroska, measured a little high) is in fact the best version already.
+        Record("bond", HdMirror, _videoPath);
+        File.WriteAllText(_engPath, "english");
+        Record("bond-eng", string.Empty, _engPath);
+        SetAudioProbe(_engPath, 196_000);
+        SetAudioProbe(EngHd, 192_000);
+
+        // Act
+        var jobs = await Run(Bond(), BondEnglish());
+
+        // Assert
+        Assert.Empty(jobs);
+        _ffmpegMock.Verify(f => f.GetMediaInfoAsync(EngLow, It.IsAny<CancellationToken>()), Times.Never());
+    }
+
+    [Fact]
+    public async Task BuildUpgradeJobsAsync_ShouldUpgradeAnAudioTrackOfUnknownQuality_WhenTheBetterOneHasAClearlyHigherBitRate()
+    {
+        // Arrange
+        Record("bond", HdMirror, _videoPath);
+        File.WriteAllText(_engPath, "english");
+        Record("bond-eng", string.Empty, _engPath);
+        SetAudioProbe(_engPath, 98_000);
+        SetAudioProbe(EngHd, 192_000);
+
+        // Act
+        var job = Assert.Single(await Run(Bond(), BondEnglish()));
+
+        // Assert
+        var track = Assert.Single(job.DownloadItems);
+        Assert.Equal(EngHd, track.SourceUrl);
+        Assert.Equal(_engPath, track.ReplaceFilePath);
+    }
+
     [Fact]
     public async Task BuildUpgradeJobsAsync_ShouldUpgradeAFileOnce_WhenTheFilmIsListedTwice()
     {
