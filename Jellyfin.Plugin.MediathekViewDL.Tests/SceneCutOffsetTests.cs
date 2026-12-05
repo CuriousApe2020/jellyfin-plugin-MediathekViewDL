@@ -150,4 +150,20 @@ public class SceneCutOffsetTests
         // Assert
         Assert.Equal([102.76, 105.96], cuts.Select(c => System.Math.Round(c, 2)));
     }
+
+    [Theory]
+    [InlineData("1,-0.021333,\n0,0.000000\n1,0.000000,\n", 0.021333)]
+    [InlineData("0,0.021000\n1,0.000000\n", 0)]
+    [InlineData("", 0)]
+    public void ParseLead_ReadsHowFarTheFirstPacketLiesBeforeZero(string output, double expected)
+    {
+        // Arrange
+        // (ffprobe output from the theory data)
+
+        // Act
+        var lead = LanguageVersionSync.ParseLead(output);
+
+        // Assert
+        Assert.Equal(expected, lead, 6);
+    }
 }

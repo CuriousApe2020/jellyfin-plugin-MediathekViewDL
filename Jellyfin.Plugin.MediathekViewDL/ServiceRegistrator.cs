@@ -113,6 +113,7 @@ namespace Jellyfin.Plugin.MediathekViewDL
             serviceCollection.AddTransient<IDownloadHandler, FFmpegDownloadHandler>();
             serviceCollection.AddTransient<IDownloadHandler, SubtitleDownloadHandler>();
             serviceCollection.AddTransient<IDownloadHandler, AudioExtractionHandler>();
+            serviceCollection.AddTransient<IDownloadHandler, AudioResyncHandler>();
             serviceCollection.AddTransient<IDownloadHandler, StreamingUrlHandler>();
 
             serviceCollection.AddTransient<IDownloadManager, DownloadManager>();

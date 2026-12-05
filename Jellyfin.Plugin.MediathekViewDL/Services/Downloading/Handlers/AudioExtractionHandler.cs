@@ -163,13 +163,24 @@ public class AudioExtractionHandler : IDownloadHandler
             return IsMatroska(downloaded) && File.Exists(downloaded) ? downloaded : null;
         }
 
-        var directory = Path.GetDirectoryName(item.DestinationPath);
+        return FindVideoNextTo(item.DestinationPath);
+    }
+
+    /// <summary>
+    /// The Matroska video next to a track file whose name the track's name starts with
+    /// ("Film.mkv" for "Film.eng.mka").
+    /// </summary>
+    /// <param name="trackPath">The track file (need not exist).</param>
+    /// <returns>The video, or null when there is none.</returns>
+    internal static string? FindVideoNextTo(string trackPath)
+    {
+        var directory = Path.GetDirectoryName(trackPath);
         if (string.IsNullOrEmpty(directory) || !Directory.Exists(directory))
         {
             return null;
         }
 
-        var trackName = Path.GetFileName(item.DestinationPath);
+        var trackName = Path.GetFileName(trackPath);
         return Directory.EnumerateFiles(directory, "*.mkv")
             .Where(v => trackName.StartsWith(Path.GetFileNameWithoutExtension(v) + ".", StringComparison.Ordinal))
             .OrderByDescending(v => v.Length)

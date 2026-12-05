@@ -479,9 +479,59 @@ public sealed class QualityUpgradeServiceTests : IDisposable
         // Act
         var jobs = await Run(Bond(), BondEnglish());
 
+        // Assert: no upgrade - only the check whether the track is in sync with its video.
+        Assert.DoesNotContain(jobs, j => j.DownloadItems.Any(i => i.JobType == DownloadType.AudioExtraction));
+        Assert.All(jobs, j => Assert.Equal(DownloadType.AudioResync, Assert.Single(j.DownloadItems).JobType));
+        _ffmpegMock.Verify(f => f.GetMediaInfoAsync(EngLow, It.IsAny<CancellationToken>()), Times.Never());
+    }
+
+    [Fact]
+    public async Task BuildUpgradeJobsAsync_ShouldQueueASyncCheck_ForAnAudioTrackFileNextToTheVideo()
+    {
+        // Arrange: the video is already best; the English track was stored next to it unchecked.
+        Record("bond", HdMirror, _videoPath);
+        AddEnglishTrack();
+
+        // Act
+        var job = Assert.Single(await Run(Bond(), BondEnglish()));
+
+        // Assert: measured against what the track came from; the best English version is at hand
+        // should it turn out to be cut differently.
+        Assert.Equal("bond-eng", job.ItemId);
+        var item = Assert.Single(job.DownloadItems);
+        Assert.Equal(DownloadType.AudioResync, item.JobType);
+        Assert.Equal((EngLow, _engPath, _engPath, "eng"), (item.SourceUrl, item.DestinationPath, item.ReplaceFilePath, item.Language));
+        Assert.Equal(EngHd, item.FallbackSourceUrls![0]);
+    }
+
+    [Fact]
+    public async Task BuildUpgradeJobsAsync_ShouldNotQueueTheSyncCheckAgain_WhileItWaits()
+    {
+        // Arrange
+        Record("bond", HdMirror, _videoPath);
+        AddEnglishTrack();
+
+        // Act
+        var first = await Run(Bond(), BondEnglish());
+        var second = await Run(Bond(), BondEnglish());
+
+        // Assert
+        Assert.Single(first);
+        Assert.Empty(second);
+    }
+
+    [Fact]
+    public async Task BuildUpgradeJobsAsync_ShouldNotQueueASyncCheck_WhenTheLanguageVersionIsNoLongerOffered()
+    {
+        // Arrange
+        Record("bond", HdMirror, _videoPath);
+        AddEnglishTrack();
+
+        // Act: the English item is not among this run's results.
+        var jobs = await Run(Bond());
+
         // Assert
         Assert.Empty(jobs);
-        _ffmpegMock.Verify(f => f.GetMediaInfoAsync(EngLow, It.IsAny<CancellationToken>()), Times.Never());
     }
 
     [Fact]

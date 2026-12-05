@@ -63,6 +63,10 @@ public partial class LanguageVersionSync : ILanguageVersionSync
         var length = referenceLength.TotalSeconds;
         var lengthDifference = Math.Abs(otherLength.TotalSeconds - length);
 
+        // Measured on the timeline the files get once in Matroska (as the video and the track are).
+        var referenceLead = await ReadLeadAsync(referencePath, cancellationToken).ConfigureAwait(false);
+        var otherLead = await ReadLeadAsync(otherPath, cancellationToken).ConfigureAwait(false);
+
         var offsets = new List<double?>();
         double? startOffset = null;
         foreach (var from in CheckpointStarts(length))
@@ -82,9 +86,9 @@ public partial class LanguageVersionSync : ILanguageVersionSync
                 searchTo = to + expected + margin;
             }
 
-            var referenceCuts = await ReadCutsAsync(referencePath, from, to - from, cancellationToken).ConfigureAwait(false);
-            var otherCuts = await ReadCutsAsync(otherPath, searchFrom, searchTo - searchFrom, cancellationToken).ConfigureAwait(false);
-            var offset = SceneCutOffset.Find(referenceCuts, otherCuts, searchFrom, searchTo, 1.5 * frame);
+            var referenceCuts = Shift(await ReadCutsAsync(referencePath, from, to - from, cancellationToken).ConfigureAwait(false), referenceLead);
+            var otherCuts = Shift(await ReadCutsAsync(otherPath, searchFrom, searchTo - searchFrom, cancellationToken).ConfigureAwait(false), otherLead);
+            var offset = SceneCutOffset.Find(referenceCuts, otherCuts, searchFrom + otherLead, searchTo + otherLead, 1.5 * frame);
             offsets.Add(offset);
             startOffset ??= offsets.Count == 1 ? offset : null;
         }
@@ -138,6 +142,43 @@ public partial class LanguageVersionSync : ILanguageVersionSync
             .Select(m => double.Parse(m.Groups[1].Value, CultureInfo.InvariantCulture) + from)
             .Order()
             .ToList();
+    }
+
+    /// <summary>
+    /// Parses ffprobe's list of the first packets: how far the earliest lies before 0. An MP4 starts
+    /// its audio with the encoder's priming samples at a negative time (1024 samples, 21 ms for AAC at
+    /// 48 kHz); copied into Matroska everything moves later by that much. A video and a track file
+    /// already in Matroska carry it, a broadcaster's MP4 measured directly does not - without this the
+    /// offset came out one audio frame short.
+    /// </summary>
+    /// <param name="ffprobeOutput">"stream,pts" per packet.</param>
+    /// <returns>The lead in seconds, 0 when nothing starts before 0.</returns>
+    internal static double ParseLead(string? ffprobeOutput)
+    {
+        if (string.IsNullOrEmpty(ffprobeOutput))
+        {
+            return 0;
+        }
+
+        var earliest = ffprobeOutput
+            .Split('\n', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
+            .Select(line => line.Split(',', StringSplitOptions.RemoveEmptyEntries))
+            .Where(parts => parts.Length >= 2)
+            .Select(parts => double.TryParse(parts[1], NumberStyles.Float, CultureInfo.InvariantCulture, out var pts) ? pts : double.NaN)
+            .Where(pts => !double.IsNaN(pts))
+            .DefaultIfEmpty(0)
+            .Min();
+        return Math.Max(0, -earliest);
+    }
+
+    private static IReadOnlyList<double> Shift(IReadOnlyList<double> cuts, double by) =>
+        by == 0 ? cuts : cuts.Select(c => c + by).ToList();
+
+    private async Task<double> ReadLeadAsync(string path, CancellationToken cancellationToken)
+    {
+        string[] args = ["-v", "error", "-show_entries", "packet=stream_index,pts_time", "-read_intervals", "%+#20", "-of", "csv=p=0", path];
+        var result = await _ffmpegService.ExecuteFFmpegAsync(args, cancellationToken, useProbe: true).ConfigureAwait(false);
+        return result.ExitCode == 0 ? ParseLead(result.Output) : 0;
     }
 
     private async Task<IReadOnlyList<double>> ReadCutsAsync(string path, double from, double length, CancellationToken cancellationToken)

@@ -9,6 +9,7 @@ using Jellyfin.Plugin.MediathekViewDL.CuriousApe2020Fork.Configuration;
 using Jellyfin.Plugin.MediathekViewDL.CuriousApe2020Fork.Configuration.SubscriptionSettings;
 using Jellyfin.Plugin.MediathekViewDL.Data;
 using Jellyfin.Plugin.MediathekViewDL.Services.Downloading.Clients;
+using Jellyfin.Plugin.MediathekViewDL.Services.Downloading.Handlers;
 using Jellyfin.Plugin.MediathekViewDL.Services.Downloading.Helpers;
 using Jellyfin.Plugin.MediathekViewDL.Services.Downloading.Models;
 using Jellyfin.Plugin.MediathekViewDL.Services.Downloading.Sync;
@@ -184,9 +185,11 @@ public class QualityUpgradeService : IQualityUpgradeService
             if (job is not null)
             {
                 jobs.Add(job);
+                claimed.UnionWith(job.DownloadItems.Select(i => i.DestinationPath));
             }
         }
 
+        jobs.AddRange(await PlanResyncJobsAsync(subscription, downloadedItems, run, claimed).ConfigureAwait(false));
         return jobs;
     }
 
@@ -365,6 +368,69 @@ public class QualityUpgradeService : IQualityUpgradeService
         }
 
         return job;
+    }
+
+    /// <summary>
+    /// Plans the synchronisation of audio track files the plugin stored next to a video (".eng.mka")
+    /// without checking how they line up with it. Measuring happens in the queued job, not here: it
+    /// decodes a few minutes of both, which would hold up the subscription run.
+    /// </summary>
+    private async Task<List<DownloadJob>> PlanResyncJobsAsync(Subscription subscription, IReadOnlyList<KnownDownload> downloadedItems, RunItems runItems, HashSet<string> claimed)
+    {
+        var jobs = new List<DownloadJob>();
+        var planned = new HashSet<string>(StringComparer.Ordinal);
+        foreach (var (item, _) in downloadedItems)
+        {
+            var history = await _historyRepository.GetAllByItemIdAndSubscriptionIdAsync(item.Id, subscription.Id).ConfigureAwait(false);
+            foreach (var entry in history ?? [])
+            {
+                var path = entry.DownloadPath;
+                if (!IsAudioFile(path)
+                    || claimed.Contains(path)
+                    || !planned.Add(path)
+                    || _rejections.IsRejected(AudioResyncHandler.RejectionKey(path))
+                    || !File.Exists(path)
+                    || AudioExtractionHandler.FindVideoNextTo(path) is null)
+                {
+                    continue;
+                }
+
+                // Measured against what the track came from; the search result supplies the language
+                // version itself, should it turn out to be cut differently.
+                var source = runItems.Find(entry.ItemId, path);
+                var best = source is null ? null : Best(source);
+                var sourceUrl = !string.IsNullOrWhiteSpace(entry.VideoUrl)
+                    ? entry.VideoUrl
+                    : source?.VideoUrls.OrderBy(v => v.Quality).Select(v => v.Url).FirstOrDefault();
+                if (sourceUrl is null || best is null)
+                {
+                    continue;
+                }
+
+                var track = AudioTrackItem(subscription, path, sourceUrl, TimeSpan.Zero, null);
+                var title = string.IsNullOrWhiteSpace(entry.Title) ? item.Title : entry.Title;
+                var job = new DownloadJob { ItemId = entry.ItemId, Title = title, ItemInfo = new VideoInfo { Title = title, Language = "deu" } };
+                job.DownloadItems.Add(new DownloadItem
+                {
+                    SourceUrl = sourceUrl,
+                    FallbackSourceUrls = best.Value.Fallbacks.Prepend(best.Value.Url).ToList(),
+                    DestinationPath = path,
+                    ReplaceFilePath = path,
+                    Language = track.Language,
+                    IsAudioDescription = track.IsAudioDescription,
+                    CleanAudioTrackLabel = track.CleanAudioTrackLabel,
+                    SourceItemId = entry.ItemId,
+                    JobType = DownloadType.AudioResync
+                });
+                jobs.Add(job);
+
+                // Not again until this one ran.
+                _rejections.Reject(AudioResyncHandler.RejectionKey(path), QualityUpgradeRejections.UnreachableLifetime);
+                _logger.LogInformation("Checking whether '{Track}' is in sync with its video; queued.", path);
+            }
+        }
+
+        return jobs;
     }
 
     /// <summary>

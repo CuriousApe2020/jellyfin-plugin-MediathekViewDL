@@ -24,4 +24,11 @@ public enum DownloadType
     /// Create a streaming URL file (.strm).
     /// </summary>
     StreamingUrl,
+
+    /// <summary>
+    /// Synchronises an audio track file the plugin stored next to a video (".eng.mka") with that
+    /// video: measured against its source, then built into the video moved by the offset - or, when
+    /// the source is cut differently, replaced by the language version as a video of its own.
+    /// </summary>
+    AudioResync,
 }
