@@ -1,7 +1,7 @@
 ---
 name: "CuriousApes-MediathekView-Downloader"
 guid: "b24a1e41-befb-455c-8417-69b89f25c335"
-version: "0.0.0.42"
+version: "0.0.0.43"
 targetAbi: "12.0.0.0"
 framework: "net10.0"
 overview: "Sucht und lädt Inhalte aus den Mediatheken über die MediathekViewWeb-API. Community-Fork mit zusätzlichen Funktionen (Nebenspur-Erkennung, Originalversion-Sprachauflösung, Sender-übergreifende Tonspur-Gruppierung)."
@@ -18,6 +18,33 @@ artifacts:
 - "MediathekView.Api.CuriousApe2020Fork.dll"
 
 changelog: >
+  Neu: Sprachfassungen synchron. Eine andere Sprachfassung (z.B. "Film
+  (Originalversion)") wird ueber die Szenenwechsel mit dem Video
+  verglichen. Passt ein Versatz fuer den ganzen Film, wird ihre Tonspur
+  um ihn verschoben in die .mkv eingebaut (ohne Neukodierung; als
+  separate .mka ginge der Versatz in Jellyfin verloren). Ist sie anders
+  geschnitten oder nicht messbar, bleibt sie als eigenes Video daneben
+  ("Film - Englisch.mkv"), das Jellyfin als Version anzeigt.
+
+  Neu: Qualitaetsverbesserung bei anderer Laenge. Die bessere Fassung
+  kommt als neue Version ("Film - 1080p.mkv") mit allen Sprachen der
+  alten, jede neu synchronisiert, und ersetzt die alte, wenn alles
+  mitkam. Fehlt eine Sprache oder liegt Fremdes daneben, bleiben beide;
+  bei Filmen wird die alte in "Film - 720p" umbenannt, damit die bessere
+  zuerst erscheint.
+
+  Neu: versetzte .eng.mka frueherer Versionen werden bei der Suche nach
+  besseren Versionen geprueft und repariert - verschoben eingebaut ohne
+  erneuten Download, oder als eigene Sprachversion, wenn anders
+  geschnitten.
+
+  Geaendert: abgelehnte Qualitaetsverbesserungen werden nach 7 statt 30
+  Tagen erneut geprueft.
+
+  Fehlerbehebung: bei Qualitaetsverbesserungen gleicher Laenge fiel eine
+  vom Plugin eingebaute deutsche Audiodeskription weg.
+
+  Zuvor in 0.0.0.42:
   Fehlerbehebung: riss die Verbindung zum Sender waehrend eines Downloads
   ab, beendete ffmpeg die Datei mit dem bisher Geladenen und meldete
   Erfolg - ein 2-Stunden-Film kam z.B. mit 49 Minuten an. Abgerissene

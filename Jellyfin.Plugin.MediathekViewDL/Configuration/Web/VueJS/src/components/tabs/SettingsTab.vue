@@ -134,7 +134,7 @@ function toEnumValue(value, names, fallback) {
 }
 
 const duplicateDetectionMessage = 'Ohne "Erweiterte Duplikaterkennung" sieht das Plugin nicht, welche Folgen bereits auf der Platte liegen. '
-  + 'Tonspuren, die erst in einem späteren Lauf auftauchen, landen dann als zweites vollständiges Video statt als Tonspur neben der vorhandenen Folge. '
+  + 'Tonspuren, die erst in einem späteren Lauf auftauchen, landen dann als zweites vollständiges Video statt als Tonspur in der vorhandenen Folge. '
   + 'Bitte die Duplikaterkennung einschalten oder das nachträgliche Hinzufügen abwählen.'
 
 // Attaching a track to an episode that is already on disk needs the library scan; without it the
@@ -750,7 +750,7 @@ onMounted(() => {
             <div class="sub-options">
               <div class="checkbox-field">
                 <label><input v-model="defDetectUndetectedSecondaryAudio" type="checkbox"> Fehlende Tonspuren finden</label>
-                <p class="field-desc">Manche ARD-Titel zeigen in MediathekView nur einen Eintrag, obwohl im Player mehrere Sprachfassungen wählbar sind. Wenn aktiviert, werden solche Fassungen anhand des URL-Musters erkannt und als eigene Tonspur-Datei neben dem Hauptvideo gespeichert.</p>
+                <p class="field-desc">Manche ARD-Titel zeigen in MediathekView nur einen Eintrag, obwohl im Player mehrere Sprachfassungen wählbar sind. Wenn aktiviert, werden solche Fassungen anhand des URL-Musters erkannt und ihre Tonspur synchron ins Hauptvideo eingebaut.</p>
               </div>
               <div class="checkbox-field">
                 <label><input v-model="defDetectCrossResultAudioVariants" type="checkbox"> Verwandte Suchtreffer mit zusätzliche Tonspuren finden</label>
@@ -758,7 +758,7 @@ onMounted(() => {
               </div>
               <div class="checkbox-field">
                 <label><input v-model="defAddAudioToExistingEpisodes" type="checkbox"> Sprachfassungen nachträglich zu vorhandenen Folgen hinzufügen</label>
-                <p class="field-desc">Taucht eine Sprachfassung erst auf, wenn die Folge schon auf der Platte liegt, wird nur deren Tonspur geladen und daneben gelegt. <strong>Setzt "Erweiterte Duplikaterkennung" voraus.</strong></p>
+                <p class="field-desc">Taucht eine Sprachfassung erst auf, wenn die Folge schon auf der Platte liegt, wird sie geladen, mit der Folge synchronisiert und ihre Tonspur in die Folge eingebaut. <strong>Setzt "Erweiterte Duplikaterkennung" voraus.</strong></p>
                 <p v-if="duplicateDetectionConflict" class="field-error">{{ duplicateDetectionMessage }}</p>
               </div>
               <div class="checkbox-field">
@@ -851,7 +851,7 @@ onMounted(() => {
           </div>
           <div class="checkbox-field">
             <label><input v-model="defUpgradeQuality" type="checkbox"> Qualität automatisch verbessern</label>
-            <p class="field-desc">Ist eine Folge nur in schlechterer Qualität angekommen (z.B. weil die HD-Datei des Senders gerade nicht erreichbar war), wird sie ersetzt, sobald eine höher aufgelöste Fassung erreichbar ist - samt Tonspur-Dateien wie der Originalversion (<code>.eng.mka</code>). <b>Gleich lang</b> (höchstens 1 Bild Unterschied): Untertitel-Dateien und in der Videodatei Eingebettetes bleiben. <b>Andere Länge</b>: alles wird nach den Einstellungen dieses Abos neu geladen - Video, Tonspuren, Untertitel - und erst ersetzt, wenn alles da ist und zusammenpasst. Liegt etwas daneben, das sich nicht neu laden lässt (eigene Untertitel, selbst eingebaute Spuren), bleibt die Folge unverändert. Nur bei "Höchste zuerst", nicht bei .strm-Dateien.</p>
+            <p class="field-desc">Ist eine Folge nur in schlechterer Qualität angekommen (z.B. weil die HD-Datei des Senders gerade nicht erreichbar war), wird sie ersetzt, sobald eine höher aufgelöste Fassung erreichbar ist. <b>Gleich lang</b> (höchstens 1 Bild Unterschied): Video und Tonspuren werden ersetzt, Untertitel und Eingebettetes bleiben. <b>Andere Länge</b>: die bessere Fassung kommt als neue Version (<code>Film - 1080p.mkv</code>) mit allen Sprachen, jede neu synchronisiert, und ersetzt die alte, wenn alles mitkam. Fehlt eine Sprache oder liegt Fremdes daneben (eigene Untertitel, selbst eingebaute Spuren), bleiben beide Versionen. Versetzte Tonspur-Dateien (<code>.eng.mka</code>) werden dabei repariert. Nur bei "Höchste zuerst", nicht bei .strm-Dateien.</p>
           </div>
 
           <div class="sub-section-title">Serien</div>
@@ -930,7 +930,7 @@ onMounted(() => {
             </div>
             <div class="checkbox-field">
               <label><input v-model="defAddAudioDescriptionToExistingEpisodes" type="checkbox"> Tonspuren nachträglich zu vorhandenen Folgen hinzufügen</label>
-              <p class="field-desc">Taucht die Fassung erst auf, wenn die Folge schon auf der Platte liegt, wird nur ihre Tonspur geladen und daneben gelegt. <strong>Setzt "Erweiterte Duplikaterkennung" voraus.</strong></p>
+              <p class="field-desc">Taucht die Fassung erst auf, wenn die Folge schon auf der Platte liegt, wird sie geladen, mit der Folge synchronisiert und ihre Tonspur in die Folge eingebaut. <strong>Setzt "Erweiterte Duplikaterkennung" voraus.</strong></p>
               <p v-if="duplicateDetectionConflict" class="field-error">{{ duplicateDetectionMessage }}</p>
             </div>
           </div>
@@ -949,7 +949,7 @@ onMounted(() => {
             </div>
             <div class="checkbox-field">
               <label><input v-model="defAddClearSpeechToExistingEpisodes" type="checkbox"> Tonspuren nachträglich zu vorhandenen Folgen hinzufügen</label>
-              <p class="field-desc">Taucht die Fassung erst auf, wenn die Folge schon auf der Platte liegt, wird nur ihre Tonspur geladen und daneben gelegt. <strong>Setzt "Erweiterte Duplikaterkennung" voraus.</strong></p>
+              <p class="field-desc">Taucht die Fassung erst auf, wenn die Folge schon auf der Platte liegt, wird sie geladen, mit der Folge synchronisiert und ihre Tonspur in die Folge eingebaut. <strong>Setzt "Erweiterte Duplikaterkennung" voraus.</strong></p>
               <p v-if="duplicateDetectionConflict" class="field-error">{{ duplicateDetectionMessage }}</p>
             </div>
           </div>
