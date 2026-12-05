@@ -190,7 +190,7 @@ public class FFmpegService : IFFmpegService
                 actualUrlOrPath = (await File.ReadAllTextAsync(urlOrPath, cancellationToken).ConfigureAwait(false)).Trim();
                 _logger.LogDebug("Read URL from .strm file: {Url}", actualUrlOrPath);
             }
-            catch (Exception ex)
+            catch (Exception ex) when (ex is not OperationCanceledException || !cancellationToken.IsCancellationRequested)
             {
                 _logger.LogError(ex, "Failed to read .strm file at {Path}", urlOrPath);
                 return null;
@@ -202,6 +202,7 @@ public class FFmpegService : IFFmpegService
         // Security check: If it's not a verified local file path, it must be a valid URL
         if (!File.Exists(actualUrlOrPath))
         {
+            // A cancelled run is not a broken URL: let the cancellation stop the caller.
             try
             {
                 if (!await _urlValidationService.ValidateUrlAsync(actualUrlOrPath, cancellationToken).ConfigureAwait(false))
@@ -210,7 +211,7 @@ public class FFmpegService : IFFmpegService
                     return null;
                 }
             }
-            catch (Exception ex)
+            catch (Exception ex) when (ex is not OperationCanceledException || !cancellationToken.IsCancellationRequested)
             {
                 _logger.LogError(ex, "Validation threw exception for '{Input}'", actualUrlOrPath);
                 return null;

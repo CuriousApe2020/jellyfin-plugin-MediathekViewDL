@@ -17,6 +17,10 @@ namespace Jellyfin.Plugin.MediathekViewDL.Tasks;
 /// </summary>
 public class StrmCleanupTask : IScheduledTask
 {
+    /// <summary>
+    /// The cleanup does not yet know the separate download paths for shows and movies, so it must not run.
+    /// </summary>
+    private const bool CleanupLogicIsOutdated = true;
     private const long MaxStrmFileSize = 4096; // 4 KB max size for .strm files to prevent accidents
     private readonly ILogger<StrmCleanupTask> _logger;
     private readonly IUrlValidationService _validationService;
@@ -69,10 +73,16 @@ public class StrmCleanupTask : IScheduledTask
             return;
         }
 
-        _logger.LogInformation("Starting .strm cleanup task.");
-        // ToDo: Remove this exception once the cleanup logic is updated to handle the new split paths for Show and Movie downloads.
-        throw new NotSupportedException("Strm cleanup is currently disabled because its not updated to the split paths for Show and Movie downloads.");
+        // ToDo: Remove this early return once the cleanup logic is updated to handle the new split paths for Show and Movie downloads.
+        // Returning instead of throwing keeps the task from showing up as failed every time it runs.
+        if (CleanupLogicIsOutdated)
+        {
+            _logger.LogWarning("The .strm cleanup is currently not available because it does not yet handle the separate download paths for shows and movies. Skipping.");
+            return;
+        }
+
 #pragma warning disable CS0162 // Unreachable code detected
+        _logger.LogInformation("Starting .strm cleanup task.");
         progress.Report(0);
 
         var subscriptions = config.Subscriptions.Where(s => s.IsEnabled).ToList();
