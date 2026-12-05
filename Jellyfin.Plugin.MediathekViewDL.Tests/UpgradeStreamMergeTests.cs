@@ -66,4 +66,19 @@ public class UpgradeStreamMergeTests
         // Assert
         Assert.Equal(new[] { null, "deu", "eng" }, tracks.Select(t => t.Language));
     }
+
+    [Fact]
+    public void BuildArguments_ShouldKeepAnAudioDescriptionThePluginBuiltIn_EvenInTheNewDownloadsLanguage()
+    {
+        // Arrange: the old film holds a German audio description the plugin added; the new download has German too.
+        var oldTracks = new[] { new ProbedTrack(0, "video", null), new ProbedTrack(1, "audio", "deu"), new ProbedTrack(2, "audio", "deu", IsPluginTrack: true) };
+        var newTracks = UpgradeStreamMerge.Parse("0,video\n1,audio,deu\n");
+
+        // Act
+        var args = UpgradeStreamMerge.BuildArguments(newTracks, oldTracks, "new.mkv", "old.mkv", "out.mkv");
+
+        // Assert
+        Assert.NotNull(args);
+        Assert.Equal(new[] { "0:0", "0:1", "1:2" }, Maps(args!));
+    }
 }

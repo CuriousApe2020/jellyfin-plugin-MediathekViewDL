@@ -66,6 +66,46 @@ public static class EmbeddedAudioTrack
     }
 
     /// <summary>
+    /// Reads a language version file written by <see cref="LanguageVersionPath"/>: "Film - Englisch.mkv"
+    /// next to "Film.mkv".
+    /// </summary>
+    /// <param name="videoPath">The main video.</param>
+    /// <param name="candidatePath">A file next to it.</param>
+    /// <param name="languageCode">The version's language.</param>
+    /// <param name="isAudioDescription">Whether the version is an audio description.</param>
+    /// <returns>True if the file is a language version of the video.</returns>
+    public static bool TryParseLanguageVersion(string videoPath, string candidatePath, out string languageCode, out bool isAudioDescription)
+    {
+        languageCode = string.Empty;
+        isAudioDescription = false;
+        var prefix = Path.GetFileNameWithoutExtension(videoPath) + " - ";
+        var name = Path.GetFileNameWithoutExtension(candidatePath);
+        if (!string.Equals(Path.GetExtension(candidatePath), ".mkv", StringComparison.OrdinalIgnoreCase)
+            || !string.Equals(Path.GetDirectoryName(candidatePath), Path.GetDirectoryName(videoPath), StringComparison.Ordinal)
+            || !name.StartsWith(prefix, StringComparison.Ordinal))
+        {
+            return false;
+        }
+
+        var label = name[prefix.Length..];
+        const string AdSuffix = " (Audiodeskription)";
+        if (label.EndsWith(AdSuffix, StringComparison.Ordinal))
+        {
+            isAudioDescription = true;
+            label = label[..^AdSuffix.Length];
+        }
+
+        var entry = Iso639Languages.Entries.FirstOrDefault(e => e.Names.Count > 0 && string.Equals(e.Names[0], label, StringComparison.Ordinal));
+        if (entry is null)
+        {
+            return false;
+        }
+
+        languageCode = entry.ThreeLetterCode;
+        return true;
+    }
+
+    /// <summary>
     /// The German name of a language for file names ("eng" becomes "Englisch"); the code itself when unknown.
     /// </summary>
     /// <param name="languageCode">The ISO 639-2 code.</param>

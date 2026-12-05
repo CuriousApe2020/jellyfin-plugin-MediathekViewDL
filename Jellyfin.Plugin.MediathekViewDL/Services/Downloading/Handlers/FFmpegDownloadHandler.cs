@@ -7,6 +7,7 @@ using Jellyfin.Plugin.MediathekViewDL.CuriousApe2020Fork.Configuration;
 using Jellyfin.Plugin.MediathekViewDL.Services.Downloading.Clients;
 using Jellyfin.Plugin.MediathekViewDL.Services.Downloading.Helpers;
 using Jellyfin.Plugin.MediathekViewDL.Services.Downloading.Models;
+using Jellyfin.Plugin.MediathekViewDL.Services.Downloading.Sync;
 using Jellyfin.Plugin.MediathekViewDL.Services.Subscriptions;
 using MediaBrowser.Controller;
 using Microsoft.Extensions.Logging;
@@ -156,9 +157,14 @@ public class FFmpegDownloadHandler : IDownloadHandler
             // Video and audio from the new download; subtitles, attachments and audio tracks in other
             // languages from the old file - all copied, nothing re-encoded. The lengths match, so
             // embedded subtitles stay in sync.
+            // The tracks the plugin built in are told by their tags, which the list above leaves out.
+            var pluginTracks = (await VideoTracks.ListAsync(_ffmpegService, oldPath, cancellationToken).ConfigureAwait(false) ?? [])
+                .Where(t => t.IsPluginTrack)
+                .Select(t => t.Index)
+                .ToHashSet();
             var args = UpgradeStreamMerge.BuildArguments(
                 UpgradeStreamMerge.Parse(newProbe.Output),
-                UpgradeStreamMerge.Parse(oldProbe.Output),
+                UpgradeStreamMerge.Parse(oldProbe.Output).Select(t => pluginTracks.Contains(t.Index) ? t with { IsPluginTrack = true } : t).ToList(),
                 downloadedPath,
                 oldPath,
                 muxedPath);

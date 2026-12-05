@@ -85,9 +85,11 @@ public static class UpgradeStreamMerge
         var newAudioLanguages = Languages(newStreams, "audio");
         var oldSubtitleLanguages = Languages(oldStreams, "subtitle");
 
+        // Audio the plugin built in (another language version, an audio description) always stays,
+        // even in a language the new download has: a German audio description is not the German track.
         var keepOld = oldStreams
             .Where(s => s.Type is "subtitle" or "attachment"
-                || (s.Type == "audio" && s.Language is not null && !newAudioLanguages.Contains(s.Language)))
+                || (s.Type == "audio" && (s.IsPluginTrack || (s.Language is not null && !newAudioLanguages.Contains(s.Language)))))
             .ToList();
         if (keepOld.Count == 0)
         {

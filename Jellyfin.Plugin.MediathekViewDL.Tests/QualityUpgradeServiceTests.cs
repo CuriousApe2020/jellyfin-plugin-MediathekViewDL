@@ -9,6 +9,7 @@ using Jellyfin.Plugin.MediathekViewDL.CuriousApe2020Fork.Configuration.Subscript
 using Jellyfin.Plugin.MediathekViewDL.Data;
 using Jellyfin.Plugin.MediathekViewDL.Services.Downloading.Clients;
 using Jellyfin.Plugin.MediathekViewDL.Services.Downloading.Models;
+using Jellyfin.Plugin.MediathekViewDL.Services.Downloading.Sync;
 using Jellyfin.Plugin.MediathekViewDL.Services.Library;
 using Jellyfin.Plugin.MediathekViewDL.Services.Subscriptions;
 using MediathekView.Api.Models;
@@ -60,7 +61,8 @@ public sealed class QualityUpgradeServiceTests : IDisposable
             .ReturnsAsync((IReadOnlyList<VideoUrlDto> urls, BaseDownloadSettings _, CancellationToken _) => urls.OrderByDescending(u => u.Quality).ToList());
         _ffmpegMock
             .Setup(f => f.ExecuteFFmpegAsync(It.IsAny<IEnumerable<string>>(), It.IsAny<CancellationToken>(), true, It.IsAny<IProgress<double>?>()))
-            .ReturnsAsync(() => (0, _oldVideoTracks, string.Empty));
+            .ReturnsAsync((IEnumerable<string> args, CancellationToken _, bool _, IProgress<double>? _) =>
+                (0, args.Contains("json") ? TracksAsJson(_oldVideoTracks) : _oldVideoTracks, string.Empty));
         _hlsReaderMock
             .Setup(r => r.GetSubtitleTracksAsync(It.IsAny<string>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync(Array.Empty<HlsSubtitleTrack>());
@@ -79,6 +81,36 @@ public sealed class QualityUpgradeServiceTests : IDisposable
     public void Dispose()
     {
         Directory.Delete(_directory, recursive: true);
+    }
+
+    /// <summary>
+    /// The tracks in ffprobe's JSON form, from lines of "index,type[,language[,source[,ad]]]".
+    /// </summary>
+    private static string TracksAsJson(string tracks)
+    {
+        var streams = tracks.Split('\n', StringSplitOptions.RemoveEmptyEntries).Select(line =>
+        {
+            var parts = line.Split(',');
+            var tags = new Dictionary<string, string>();
+            if (parts.Length > 2)
+            {
+                tags["language"] = parts[2];
+            }
+
+            if (parts.Length > 3)
+            {
+                tags["MVDL_SOURCE"] = parts[3];
+            }
+
+            return new Dictionary<string, object>
+            {
+                ["index"] = int.Parse(parts[0], System.Globalization.CultureInfo.InvariantCulture),
+                ["codec_type"] = parts[1],
+                ["disposition"] = new Dictionary<string, int> { ["visual_impaired"] = parts.Length > 4 ? 1 : 0 },
+                ["tags"] = tags,
+            };
+        });
+        return System.Text.Json.JsonSerializer.Serialize(new { streams });
     }
 
     private static ResultItemDto Item(string id, string subtitleUrl = "", params (string Url, int Quality)[] urls) => new()
@@ -160,7 +192,7 @@ public sealed class QualityUpgradeServiceTests : IDisposable
         var job = Assert.Single(await Run(Bond()));
 
         // Assert
-        Assert.False(job.ReplaceAsBundle);
+        Assert.Null(job.VersionUpgrade);
         var video = Assert.Single(job.DownloadItems);
         Assert.Equal(Hd, video.SourceUrl);
         Assert.Equal(_videoPath, video.ReplaceFilePath);
@@ -201,34 +233,41 @@ public sealed class QualityUpgradeServiceTests : IDisposable
         Assert.Equal("eng", track.Language);
     }
 
+    private string NewVersion => Path.Combine(_directory, "Bond - 1080p.mkv");
+
     [Fact]
-    public async Task BuildUpgradeJobsAsync_ShouldReplaceEverything_WhenTheLengthDiffers()
+    public async Task BuildUpgradeJobsAsync_ShouldDownloadANewVersionThatReplacesTheOld_WhenTheLengthDiffers()
     {
-        // Arrange: HD is 2 s longer. The English track exists in HD with the same 2 s; the old
-        // subtitle file "Bond.deu.sdh.vtt" was written by the plugin but would no longer fit.
+        // Arrange: HD is 2 s longer. The English track and the old subtitle file
+        // "Bond.deu.sdh.vtt" were written by the plugin.
         AddEnglishTrack();
         var oldSubtitle = Path.Combine(_directory, "Bond.deu.sdh.vtt");
         File.WriteAllText(oldSubtitle, "WEBVTT");
         Record("bond", "https://utstreaming.zdf.de/old_hoh_deu_Bond.vtt", oldSubtitle);
-        var newLength = _length + TimeSpan.FromSeconds(2);
-        SetProbe(Hd, 1080, newLength);
-        SetProbe(EngHd, 1080, newLength);
+        SetProbe(Hd, 1080, _length + TimeSpan.FromSeconds(2));
 
         // Act
         var job = Assert.Single(await Run(Bond("https://utstreaming.zdf.de/F1_hoh_deu_Bond.xml"), BondEnglish()));
 
-        // Assert
-        Assert.True(job.ReplaceAsBundle);
+        // Assert: everything goes next to the old files as "Bond - 1080p.*"; the English track is
+        // fetched in its best version and synchronised to the new video when downloaded.
+        var plan = Assert.IsType<VersionUpgrade>(job.VersionUpgrade);
+        Assert.True(plan.ReplaceOld);
+        Assert.Equal(_videoPath, plan.OldVideoPath);
+        Assert.Equal(NewVersion, plan.NewVideoPath);
+        Assert.Equal("270p", plan.OldLabel);
+        Assert.Equal(new[] { _videoPath, _engPath, oldSubtitle }.Order(), plan.OldFiles.Order());
         Assert.All(job.DownloadItems, i => Assert.Null(i.ReplaceFilePath));
-        Assert.Equal(Hd, Assert.Single(job.DownloadItems, i => i.JobType == DownloadType.FFmpegDownload).SourceUrl);
-        Assert.Equal(EngHd, Assert.Single(job.DownloadItems, i => i.JobType == DownloadType.AudioExtraction).SourceUrl);
-        var subtitles = job.DownloadItems.Where(i => i.JobType == DownloadType.SubtitleDownload).Select(i => Path.GetFileName(i.DestinationPath)).OrderBy(n => n, StringComparer.Ordinal);
-        Assert.Equal(new[] { "Bond.deu.sdh.ttml", "Bond.deu.sdh.vtt" }, subtitles);
-        Assert.Empty(job.FilesToRemove);
+        var video = Assert.Single(job.DownloadItems, i => i.JobType == DownloadType.FFmpegDownload);
+        Assert.Equal((Hd, NewVersion), (video.SourceUrl, video.DestinationPath));
+        var track = Assert.Single(job.DownloadItems, i => i.JobType == DownloadType.AudioExtraction);
+        Assert.Equal((EngHd, Path.Combine(_directory, "Bond - 1080p.eng.mka"), "bond-eng", "eng"), (track.SourceUrl, track.DestinationPath, track.SourceItemId, track.Language));
+        var subtitles = job.DownloadItems.Where(i => i.JobType == DownloadType.SubtitleDownload).Select(i => Path.GetFileName(i.DestinationPath)).Order(StringComparer.Ordinal);
+        Assert.Equal(new[] { "Bond - 1080p.deu.sdh.ttml", "Bond - 1080p.deu.sdh.vtt" }, subtitles);
     }
 
     [Fact]
-    public async Task BuildUpgradeJobsAsync_ShouldRemoveOldPluginSubtitles_TheSubscriptionNoLongerWants()
+    public async Task BuildUpgradeJobsAsync_ShouldDropOldPluginSubtitles_TheSubscriptionNoLongerWants()
     {
         // Arrange: subtitles for the hard of hearing are switched off now.
         var oldSubtitle = Path.Combine(_directory, "Bond.deu.sdh.vtt");
@@ -241,46 +280,117 @@ public sealed class QualityUpgradeServiceTests : IDisposable
         var job = Assert.Single(await _service.BuildUpgradeJobsAsync(subscription, new[] { new KnownDownload(Bond("https://utstreaming.zdf.de/F1_hoh_deu_Bond.xml"), null) }, CancellationToken.None));
 
         // Assert
-        Assert.True(job.ReplaceAsBundle);
+        Assert.True(job.VersionUpgrade!.ReplaceOld);
         Assert.DoesNotContain(job.DownloadItems, i => i.JobType == DownloadType.SubtitleDownload);
-        Assert.Equal(new[] { oldSubtitle }, job.FilesToRemove);
+        Assert.Contains(oldSubtitle, job.VersionUpgrade.OldFiles);
     }
 
     [Fact]
-    public async Task BuildUpgradeJobsAsync_ShouldReplaceNothing_WhenTheLengthDiffersAndASubtitleFileIsNotThePlugins()
+    public async Task BuildUpgradeJobsAsync_ShouldKeepBothVersions_WhenASubtitleFileIsNotThePlugins()
     {
         // Arrange
         File.WriteAllText(Path.Combine(_directory, "Bond.eng.srt"), "1\n00:00:01,000 --> 00:00:02,000\nhi\n");
         SetProbe(Hd, 1080, _length + TimeSpan.FromSeconds(2));
 
         // Act
-        var jobs = await Run(Bond());
+        var job = Assert.Single(await Run(Bond()));
 
         // Assert
-        Assert.Empty(jobs);
+        Assert.False(job.VersionUpgrade!.ReplaceOld);
+        Assert.Contains("Bond.eng.srt", job.VersionUpgrade.KeptBecause, StringComparison.Ordinal);
+        Assert.DoesNotContain(Path.Combine(_directory, "Bond.eng.srt"), job.VersionUpgrade.OldFiles);
     }
 
     [Fact]
-    public async Task BuildUpgradeJobsAsync_ShouldReplaceNothing_WhenTheLengthDiffersAndTheEnglishTrackIsNotAvailableInIt()
+    public async Task BuildUpgradeJobsAsync_ShouldBringTheEnglishTrackAlong_EvenWhenItsLengthDiffersFromTheNewVideo()
     {
-        // Arrange: HD video is 2 s longer, the English HD track keeps the old length.
+        // Arrange: HD video is 2 s longer, the English HD track keeps the old length - it is measured
+        // against the new video when downloaded and moved to fit.
         AddEnglishTrack();
         SetProbe(Hd, 1080, _length + TimeSpan.FromSeconds(2));
         SetProbe(EngHd, 1080, _length);
-        SetProbe(EngLow, 270, _length);
 
         // Act
-        var jobs = await Run(Bond(), BondEnglish());
+        var job = Assert.Single(await Run(Bond(), BondEnglish()), j => j.ItemId == "bond");
 
-        // Assert: nothing - and the English track alone is not touched either (it fits the old video).
-        Assert.DoesNotContain(jobs, j => j.ItemId == "bond");
+        // Assert
+        Assert.True(job.VersionUpgrade!.ReplaceOld);
+        Assert.Equal(EngHd, Assert.Single(job.DownloadItems, i => i.JobType == DownloadType.AudioExtraction).SourceUrl);
     }
 
     [Fact]
-    public async Task BuildUpgradeJobsAsync_ShouldReplaceNothing_WhenTheLengthDiffersAndTheVideoHoldsEmbeddedSubtitles()
+    public async Task BuildUpgradeJobsAsync_ShouldKeepBothVersions_WhenTheEnglishVersionIsNoLongerOffered()
     {
         // Arrange
-        _oldVideoTracks = "0,video\n1,audio,deu\n2,subtitle,eng\n";
+        AddEnglishTrack();
+        SetProbe(Hd, 1080, _length + TimeSpan.FromSeconds(2));
+
+        // Act: only the German item is in this run's results.
+        var job = Assert.Single(await Run(Bond()));
+
+        // Assert: the new version comes without English, so the old one stays next to it.
+        Assert.False(job.VersionUpgrade!.ReplaceOld);
+        Assert.Contains("Bond.eng.mka", job.VersionUpgrade.KeptBecause, StringComparison.Ordinal);
+        Assert.DoesNotContain(job.DownloadItems, i => i.JobType == DownloadType.AudioExtraction);
+    }
+
+    [Fact]
+    public async Task BuildUpgradeJobsAsync_ShouldBuildTheEmbeddedEnglishTrackIntoTheNewVersion()
+    {
+        // Arrange: the English audio was built into the video by the plugin (tagged with its source).
+        _oldVideoTracks = $"0,video\n1,audio,deu\n2,audio,eng,{EngLow}\n";
+        Record("bond-eng", EngLow, EmbeddedAudioTrack.HistoryPath(_videoPath, "eng"));
+        SetProbe(Hd, 1080, _length + TimeSpan.FromSeconds(2));
+
+        // Act
+        var job = Assert.Single(await Run(Bond(), BondEnglish()), j => j.ItemId == "bond");
+
+        // Assert
+        Assert.True(job.VersionUpgrade!.ReplaceOld);
+        var track = Assert.Single(job.DownloadItems, i => i.JobType == DownloadType.AudioExtraction);
+        Assert.Equal((EngHd, "eng", "bond-eng"), (track.SourceUrl, track.Language, track.SourceItemId));
+    }
+
+    [Fact]
+    public async Task BuildUpgradeJobsAsync_ShouldKeepBothVersions_WhenTheVideoHoldsTracksOfSomeoneElse()
+    {
+        // Arrange: an English subtitle and a French track built in by someone else.
+        _oldVideoTracks = "0,video\n1,audio,deu\n2,audio,fra\n3,subtitle,eng\n";
+        SetProbe(Hd, 1080, _length + TimeSpan.FromSeconds(2));
+
+        // Act
+        var job = Assert.Single(await Run(Bond()));
+
+        // Assert
+        Assert.False(job.VersionUpgrade!.ReplaceOld);
+        Assert.Contains("subtitle (eng)", job.VersionUpgrade.KeptBecause, StringComparison.Ordinal);
+        Assert.Contains("audio (fra)", job.VersionUpgrade.KeptBecause, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task BuildUpgradeJobsAsync_ShouldCarryALanguageVersionAlong()
+    {
+        // Arrange: the English version was cut differently and kept as "Bond - Englisch.mkv".
+        var englishVersion = Path.Combine(_directory, "Bond - Englisch.mkv");
+        File.WriteAllText(englishVersion, "english video");
+        Record("bond-eng", EngLow, englishVersion);
+        SetProbe(Hd, 1080, _length + TimeSpan.FromSeconds(2));
+
+        // Act
+        var job = Assert.Single(await Run(Bond(), BondEnglish()), j => j.ItemId == "bond");
+
+        // Assert
+        Assert.True(job.VersionUpgrade!.ReplaceOld);
+        Assert.Contains(englishVersion, job.VersionUpgrade.OldFiles);
+        var track = Assert.Single(job.DownloadItems, i => i.JobType == DownloadType.AudioExtraction);
+        Assert.Equal((EngHd, "eng"), (track.SourceUrl, track.Language));
+    }
+
+    [Fact]
+    public async Task BuildUpgradeJobsAsync_ShouldNotQueueTheNewVersionAgain_WhenItExistsAlready()
+    {
+        // Arrange: an earlier upgrade kept both versions.
+        File.WriteAllText(NewVersion, "1080p");
         SetProbe(Hd, 1080, _length + TimeSpan.FromSeconds(2));
 
         // Act
@@ -446,9 +556,9 @@ public sealed class QualityUpgradeServiceTests : IDisposable
     }
 
     [Fact]
-    public async Task BuildUpgradeJobsAsync_ShouldNotProbeAgain_AfterTheLengthDifferedAndSomethingWasMissing()
+    public async Task BuildUpgradeJobsAsync_ShouldNotProbeAgain_WhileTheNewVersionWaitsInTheQueue()
     {
-        // Arrange
+        // Arrange: a second run while the new version (kept beside the old one) is still queued.
         _oldVideoTracks = "0,video\n1,audio,deu\n2,subtitle,eng\n";
         SetProbe(Hd, 1080, _length + TimeSpan.FromSeconds(2));
 

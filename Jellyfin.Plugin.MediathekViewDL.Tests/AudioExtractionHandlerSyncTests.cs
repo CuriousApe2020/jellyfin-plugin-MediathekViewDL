@@ -278,20 +278,4 @@ public sealed class AudioExtractionHandlerSyncTests : IDisposable
             ],
             args);
     }
-
-    [Theory]
-    [InlineData("deu\neng,https://example.org/en.mp4\n", "eng", true)]
-    [InlineData("deu\neng\n", "eng", false)]
-    [InlineData("deu\neng,https://example.org/en.mp4\n", "fra", false)]
-    public void HasPluginTrack_ShouldOnlyCountTracksThePluginAdded(string output, string language, bool expected)
-    {
-        // Arrange
-        // (ffprobe output from the theory data)
-
-        // Act
-        var found = AudioTrackEmbedder.HasPluginTrack(output, language);
-
-        // Assert
-        Assert.Equal(expected, found);
-    }
 }

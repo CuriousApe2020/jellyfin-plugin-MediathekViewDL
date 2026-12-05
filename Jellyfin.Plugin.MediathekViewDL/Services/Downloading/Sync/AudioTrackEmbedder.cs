@@ -100,25 +100,9 @@ public class AudioTrackEmbedder : IAudioTrackEmbedder
     /// <inheritdoc />
     public async Task<bool> ContainsTrackAsync(string videoPath, string languageCode, CancellationToken cancellationToken)
     {
-        string[] args = ["-v", "error", "-select_streams", "a", "-show_entries", $"stream_tags=language,{EmbeddedAudioTrack.SourceTag}", "-of", "csv=p=0", videoPath];
-        var result = await _ffmpegService.ExecuteFFmpegAsync(args, cancellationToken, useProbe: true).ConfigureAwait(false);
-        return result.ExitCode == 0 && HasPluginTrack(result.Output, languageCode);
+        var tracks = await VideoTracks.ListAsync(_ffmpegService, videoPath, cancellationToken).ConfigureAwait(false);
+        return tracks is not null && tracks.Any(t => t.Type == "audio" && t.IsPluginTrack && string.Equals(t.Language, languageCode, StringComparison.OrdinalIgnoreCase));
     }
-
-    /// <summary>
-    /// Reads ffprobe's list of audio track tags ("language,source" per line; a track without the
-    /// plugin's source tag has only its language).
-    /// </summary>
-    /// <param name="ffprobeOutput">The list.</param>
-    /// <param name="languageCode">The language looked for.</param>
-    /// <returns>True if a track of that language carries the plugin's source tag.</returns>
-    internal static bool HasPluginTrack(string ffprobeOutput, string languageCode) =>
-        ffprobeOutput
-            .Split('\n', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
-            .Select(line => line.Split(',', 2))
-            .Any(parts => parts.Length == 2
-                && string.Equals(parts[0], languageCode, StringComparison.OrdinalIgnoreCase)
-                && parts[1].Length > 0);
 
     /// <summary>
     /// The metadata of the added track: language, dispositions, cleared broadcaster labels, and where

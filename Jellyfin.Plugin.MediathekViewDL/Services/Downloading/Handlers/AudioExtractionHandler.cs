@@ -65,9 +65,9 @@ public class AudioExtractionHandler : IDownloadHandler
     /// <inheritdoc />
     public async Task<bool> ExecuteAsync(DownloadItem item, DownloadJob job, IProgress<double> progress, CancellationToken cancellationToken)
     {
-        // A quality upgrade replaces existing files in place (and a bundle stages them); those keep the
-        // track file next to the video. Everything else is synchronised to the video it belongs to.
-        if (item.ReplaceFilePath is null && !job.ReplaceAsBundle)
+        // A same-length quality upgrade replaces an existing track file in place; everything else is
+        // synchronised to the video it belongs to.
+        if (item.ReplaceFilePath is null)
         {
             if (FindVideo(item, job) is string videoPath)
             {
