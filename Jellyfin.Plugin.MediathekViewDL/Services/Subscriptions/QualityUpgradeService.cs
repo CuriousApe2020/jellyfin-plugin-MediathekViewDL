@@ -112,6 +112,12 @@ public class QualityUpgradeService : IQualityUpgradeService
         // Videos first: an upgrade takes the audio track files next to the video along, so those
         // must not be upgraded a second time on their own afterwards.
         var claimed = new HashSet<string>(StringComparer.Ordinal);
+
+        // MediathekView often lists the same film twice (e.g. on ZDF and ZDFneo, with the same
+        // URLs). The second listing was skipped at download time because the file existed, but the
+        // history recorded it with the same path - so each file is looked at once per run, or the
+        // same upgrade was probed and queued once per listing.
+        var checkedFiles = new HashSet<string>(StringComparer.Ordinal);
         var audioOnly = new List<(ResultItemDto Item, List<DownloadHistoryEntry> Entries)>();
         var run = new RunItems(downloadedItems);
         foreach (var (item, knownPath) in downloadedItems)
@@ -145,6 +151,11 @@ public class QualityUpgradeService : IQualityUpgradeService
                 continue;
             }
 
+            if (!checkedFiles.Add(videoEntries[^1].DownloadPath))
+            {
+                continue;
+            }
+
             var job = await TryUpgradeVideoAsync(subscription, item, videoEntries, run, cancellationToken).ConfigureAwait(false);
             if (job is not null)
             {
@@ -156,7 +167,7 @@ public class QualityUpgradeService : IQualityUpgradeService
 
         foreach (var (item, entries) in audioOnly)
         {
-            if (claimed.Contains(entries[^1].DownloadPath))
+            if (claimed.Contains(entries[^1].DownloadPath) || !checkedFiles.Add(entries[^1].DownloadPath))
             {
                 continue;
             }

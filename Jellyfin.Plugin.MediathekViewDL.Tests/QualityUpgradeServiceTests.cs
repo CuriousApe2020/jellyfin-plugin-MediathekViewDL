@@ -349,6 +349,43 @@ public sealed class QualityUpgradeServiceTests : IDisposable
     }
 
     [Fact]
+    public async Task BuildUpgradeJobsAsync_ShouldUpgradeAFileOnce_WhenTheFilmIsListedTwice()
+    {
+        // Arrange: the same film on two channels (same URLs, other id); the second listing was
+        // skipped at download time, the history recorded it with the same file.
+        Record("bond-neo", Low, _videoPath);
+        SetProbe(Hd, 1080, _length);
+        var neo = Item("bond-neo", string.Empty, (Hd, 3), (Sd, 2), (Low, 1));
+
+        // Act
+        var jobs = await Run(Bond(), neo);
+
+        // Assert
+        var job = Assert.Single(jobs);
+        Assert.Equal(_videoPath, Assert.Single(job.DownloadItems).ReplaceFilePath);
+        _ffmpegMock.Verify(f => f.GetMediaInfoAsync(Hd, It.IsAny<CancellationToken>()), Times.Once());
+    }
+
+    [Fact]
+    public async Task BuildUpgradeJobsAsync_ShouldUpgradeAnAudioTrackOnce_WhenTheFilmIsListedTwice()
+    {
+        // Arrange
+        Record("bond", HdMirror, _videoPath);
+        AddEnglishTrack();
+        Record("bond-eng-neo", EngLow, _engPath);
+        SetProbe(EngHd, 1080, _length);
+        var englishNeo = Item("bond-eng-neo", string.Empty, (EngHd, 3), (EngLow, 1));
+
+        // Act
+        var jobs = await Run(Bond(), BondEnglish(), englishNeo);
+
+        // Assert
+        var job = Assert.Single(jobs);
+        Assert.Equal(_engPath, Assert.Single(job.DownloadItems).ReplaceFilePath);
+        _ffmpegMock.Verify(f => f.GetMediaInfoAsync(EngHd, It.IsAny<CancellationToken>()), Times.Once());
+    }
+
+    [Fact]
     public async Task BuildUpgradeJobsAsync_ShouldNotQueueTheSameUpgradeTwice()
     {
         // Arrange: a second run while the first upgrade still waits in the queue.
