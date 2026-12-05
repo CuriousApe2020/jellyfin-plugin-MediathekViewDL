@@ -223,7 +223,7 @@ public class FFmpegService : IFFmpegService
         string[] args =
         [
             "-v", "error",
-            "-show_entries", "stream=width,height,duration,codec_type,avg_frame_rate,bit_rate:format=duration,size,bit_rate",
+            "-show_entries", "stream=width,height,duration,codec_type,avg_frame_rate,bit_rate:format=duration,size,bit_rate,start_time",
             "-of", "json",
             actualUrlOrPath
         ];
@@ -301,7 +301,8 @@ public class FFmpegService : IFFmpegService
             Duration = duration,
             FileSize = fileSize,
             FrameRate = ParseFrameRate(videoStream?.AvgFrameRate),
-            AudioBitRate = ParseAudioBitRate(result.Streams, format)
+            AudioBitRate = ParseAudioBitRate(result.Streams, format),
+            StartTime = double.TryParse(format?.StartTime, NumberStyles.Float, CultureInfo.InvariantCulture, out var startTime) ? startTime : null
         };
     }
 
@@ -672,6 +673,9 @@ public class FFmpegService : IFFmpegService
 
         [JsonPropertyName("size")]
         public string? Size { get; init; } // Size as string
+
+        [JsonPropertyName("start_time")]
+        public string? StartTime { get; init; }
 
         [JsonPropertyName("bit_rate")]
         public string? BitRate { get; init; }
