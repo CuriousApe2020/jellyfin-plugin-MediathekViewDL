@@ -10,7 +10,8 @@ namespace Jellyfin.Plugin.MediathekViewDL.Services.Subscriptions;
 /// <remarks>
 /// A version that is not reachable may come back soon (that is how a low quality got downloaded in
 /// the first place), so that is asked again after a day. A version that is reachable but differs in
-/// length or is not sharper will not change, so that answer holds for a month. Kept in memory only:
+/// length or is not sharper rarely changes - but broadcasters do re-publish films and swap files, so
+/// that answer holds for a week, not longer. Kept in memory only:
 /// a restart simply checks once more.
 /// </remarks>
 public sealed class QualityUpgradeRejections
@@ -19,7 +20,7 @@ public sealed class QualityUpgradeRejections
     public static readonly TimeSpan UnreachableLifetime = TimeSpan.FromDays(1);
 
     /// <summary>How long a better version with another length or no higher resolution is left alone.</summary>
-    public static readonly TimeSpan MismatchLifetime = TimeSpan.FromDays(30);
+    public static readonly TimeSpan MismatchLifetime = TimeSpan.FromDays(7);
 
     private readonly ConcurrentDictionary<string, DateTimeOffset> _until = new(StringComparer.Ordinal);
     private readonly TimeProvider _timeProvider;

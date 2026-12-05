@@ -24,7 +24,6 @@ public class DownloadManager : IDownloadManager
     private readonly IEnumerable<IDownloadHandler> _downloadHandlers;
     private readonly IUrlValidationService _urlValidationService;
     private readonly IHlsLiveStreamDetector _liveStreamDetector;
-    private readonly IFFmpegService _ffmpegService;
 
     /// <summary>
     /// Initializes a new instance of the <see cref="DownloadManager"/> class.
@@ -34,21 +33,18 @@ public class DownloadManager : IDownloadManager
     /// <param name="downloadHandlers">The download handlers.</param>
     /// <param name="urlValidationService">The URL validation service.</param>
     /// <param name="liveStreamDetector">Tells HLS recordings apart from live streams.</param>
-    /// <param name="ffmpegService">Probes the files of a whole-episode replacement before they are swapped in.</param>
     public DownloadManager(
         ILogger<DownloadManager> logger,
         INfoService nfoService,
         IEnumerable<IDownloadHandler> downloadHandlers,
         IUrlValidationService urlValidationService,
-        IHlsLiveStreamDetector liveStreamDetector,
-        IFFmpegService ffmpegService)
+        IHlsLiveStreamDetector liveStreamDetector)
     {
         _logger = logger;
         _nfoService = nfoService;
         _downloadHandlers = downloadHandlers;
         _urlValidationService = urlValidationService;
         _liveStreamDetector = liveStreamDetector;
-        _ffmpegService = ffmpegService;
     }
 
     /// <summary>
@@ -61,8 +57,8 @@ public class DownloadManager : IDownloadManager
     public async Task<DownloadJobResult> ExecuteJobAsync(DownloadJob job, IProgress<double> progress, CancellationToken cancellationToken)
     {
         _logger.LogInformation("Starting download job for '{Title}'.", job.Title);
-        return job.ReplaceAsBundle
-            ? await ExecuteBundleAsync(job, progress, cancellationToken).ConfigureAwait(false)
+        return job.VersionUpgrade is VersionUpgrade plan
+            ? await ExecuteVersionUpgradeAsync(job, plan, progress, cancellationToken).ConfigureAwait(false)
             : await ExecuteItemsAsync(job, progress, cancellationToken).ConfigureAwait(false);
     }
 
@@ -100,7 +96,9 @@ public class DownloadManager : IDownloadManager
 
             try
             {
-                if (!await TryResolveValidUrlAsync(item, cancellationToken).ConfigureAwait(false))
+                // A resync works on files on disk first; its source may be gone from the Mediathek
+                // (the track is then synchronised by sound alone), so its URL is not required here.
+                if (item.JobType != DownloadType.AudioResync && !await TryResolveValidUrlAsync(item, cancellationToken).ConfigureAwait(false))
                 {
                     _logger.LogError("Invalid URL: {Url}", item.SourceUrl);
                     overallSuccess = false;
@@ -287,124 +285,47 @@ public class DownloadManager : IDownloadManager
     }
 
     /// <summary>
-    /// Replaces a whole episode at once (a quality upgrade of another length): every file is written
-    /// next to its destination as "*.mvdl-new", the audio tracks are checked against the new video's
-    /// length, and only then is everything swapped in and the subtitles the subscription no longer
-    /// wants removed. If anything fails, the staged files are deleted and the old ones stay untouched -
-    /// half an episode in the new length and half in the old would be out of sync.
+    /// Downloads a better version next to the old one and finishes it: replaces the old version when
+    /// everything came along, or keeps both. When anything failed, the new files are removed and the
+    /// old version stays untouched - a half-finished version would lack a language or subtitles.
     /// </summary>
-    private async Task<DownloadJobResult> ExecuteBundleAsync(DownloadJob job, IProgress<double> progress, CancellationToken cancellationToken)
+    private async Task<DownloadJobResult> ExecuteVersionUpgradeAsync(DownloadJob job, VersionUpgrade plan, IProgress<double> progress, CancellationToken cancellationToken)
     {
-        var finalPaths = job.DownloadItems.ToDictionary(i => i, i => i.DestinationPath);
-        foreach (var item in job.DownloadItems)
-        {
-            item.DestinationPath = finalPaths[item] + ".mvdl-new";
-            item.ReplaceFilePath = null;
-            DeleteIfExists(item.DestinationPath);
-        }
-
-        var swapped = false;
+        var completed = false;
         try
         {
             var result = await ExecuteItemsAsync(job, progress, cancellationToken).ConfigureAwait(false);
-            var failure = result.Success ? await CheckBundleLengthsAsync(job, cancellationToken).ConfigureAwait(false) : "not every file could be downloaded";
-            if (failure is not null)
+            if (!result.Success)
             {
-                _logger.LogWarning("Not replacing the files of '{Title}': {Reason}. Keeping the existing files.", job.Title, failure);
-                return WithFinalPaths(result, finalPaths, success: false, failure);
+                _logger.LogWarning("The better version of '{Title}' did not fully arrive; keeping '{Old}' as it is.", job.Title, plan.OldVideoPath);
+                return result;
             }
 
-            foreach (var item in job.DownloadItems)
+            var before = job.DownloadItems.ToDictionary(i => i, i => i.DestinationPath);
+            VersionUpgradeFiles.Complete(plan, job.DownloadItems, _logger);
+            completed = true;
+            var after = before.ToDictionary(p => p.Value, p => p.Key.DestinationPath, StringComparer.Ordinal);
+            return new DownloadJobResult
             {
-                FileReplacement.Replace(item.DestinationPath, finalPaths[item]);
-            }
-
-            swapped = true;
-            foreach (var obsolete in job.FilesToRemove)
-            {
-                DeleteIfExists(obsolete);
-            }
-
-            _logger.LogInformation(
-                "Replaced every file of '{Title}' with the better quality ({Count} files, {Removed} old subtitle file(s) removed).",
-                job.Title,
-                job.DownloadItems.Count,
-                job.FilesToRemove.Count);
-            return WithFinalPaths(result, finalPaths, success: true, null);
+                Success = true,
+                ItemResults = result.ItemResults
+                    .Select(r => new DownloadItemResult
+                    {
+                        DestinationPath = after.TryGetValue(r.DestinationPath, out var final) ? final : r.DestinationPath,
+                        JobType = r.JobType,
+                        Success = r.Success,
+                        ErrorMessage = r.ErrorMessage,
+                        Skipped = r.Skipped
+                    })
+                    .ToList()
+            };
         }
         finally
         {
-            foreach (var item in job.DownloadItems)
+            if (!completed)
             {
-                if (!swapped)
-                {
-                    DeleteIfExists(item.DestinationPath);
-                }
-
-                item.DestinationPath = finalPaths[item];
+                VersionUpgradeFiles.Discard(plan, job.DownloadItems);
             }
-        }
-    }
-
-    /// <summary>
-    /// Checks that every staged audio track has the staged video's length, within one frame.
-    /// </summary>
-    /// <returns>Null when everything fits, else what does not.</returns>
-    private async Task<string?> CheckBundleLengthsAsync(DownloadJob job, CancellationToken cancellationToken)
-    {
-        var video = job.DownloadItems.FirstOrDefault(i => i.JobType == DownloadType.FFmpegDownload);
-        if (video is null)
-        {
-            return null;
-        }
-
-        var videoInfo = await _ffmpegService.GetMediaInfoAsync(video.DestinationPath, cancellationToken).ConfigureAwait(false);
-        if (videoInfo?.Duration is not TimeSpan videoLength)
-        {
-            return "the length of the new video could not be read";
-        }
-
-        foreach (var track in job.DownloadItems.Where(i => i.JobType == DownloadType.AudioExtraction))
-        {
-            var trackInfo = await _ffmpegService.GetMediaInfoAsync(track.DestinationPath, cancellationToken).ConfigureAwait(false);
-            if (trackInfo?.Duration is not TimeSpan trackLength
-                || !Subscriptions.UpgradeTolerance.IsSameLength(trackLength, videoLength, videoInfo.FrameRate))
-            {
-                return $"the audio track '{Path.GetFileName(track.DestinationPath)}' is {trackInfo?.Duration} long, the new video {videoLength}";
-            }
-        }
-
-        return null;
-    }
-
-    private static DownloadJobResult WithFinalPaths(DownloadJobResult result, Dictionary<DownloadItem, string> finalPaths, bool success, string? failure)
-    {
-        var stagedToFinal = finalPaths.ToDictionary(p => p.Key.DestinationPath, p => p.Value, StringComparer.Ordinal);
-        var items = result.ItemResults
-            .Select(r => new DownloadItemResult
-            {
-                DestinationPath = stagedToFinal.TryGetValue(r.DestinationPath, out var final) ? final : r.DestinationPath,
-                JobType = r.JobType,
-                Success = r.Success && success,
-                Skipped = r.Skipped,
-                ErrorMessage = r.ErrorMessage ?? (success ? null : failure)
-            })
-            .ToList();
-        return new DownloadJobResult { Success = success, ItemResults = items };
-    }
-
-    private void DeleteIfExists(string path)
-    {
-        try
-        {
-            if (File.Exists(path))
-            {
-                File.Delete(path);
-            }
-        }
-        catch (Exception ex)
-        {
-            _logger.LogWarning(ex, "Could not delete '{Path}'.", path);
         }
     }
 

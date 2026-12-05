@@ -44,6 +44,11 @@ public record LocalMediaInfo
     public long? AudioBitRate { get; init; }
 
     /// <summary>
+    /// Gets where the file's timeline begins, in seconds (ffmpeg's start_time of the container).
+    /// </summary>
+    public double? StartTime { get; init; }
+
+    /// <summary>
     /// Checks if the media info is valid (all properties have values).
     /// </summary>
     /// <returns>Returns true if all properties have values.</returns>

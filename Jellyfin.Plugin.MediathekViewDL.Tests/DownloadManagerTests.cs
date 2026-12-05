@@ -23,7 +23,6 @@ public class DownloadManagerTests
     private readonly Mock<IFileDownloader> _fileDownloaderMock;
     private readonly Mock<IUrlValidationService> _validationServiceMock;
     private readonly Mock<IHlsLiveStreamDetector> _liveStreamDetectorMock;
-    private readonly Mock<IFFmpegService> _ffmpegMock = new();
     private readonly DownloadManager _downloadManager;
 
     public DownloadManagerTests()
@@ -48,8 +47,7 @@ public class DownloadManagerTests
             _nfoServiceMock.Object,
             new[] { handler.Object },
             _validationServiceMock.Object,
-            _liveStreamDetectorMock.Object,
-            _ffmpegMock.Object);
+            _liveStreamDetectorMock.Object);
     }
 
     private static DownloadJob CreateJob(string sourceUrl, string destPath, DownloadType type = DownloadType.SubtitleDownload, IReadOnlyList<string>? fallbackSourceUrls = null)
@@ -614,9 +612,10 @@ public class DownloadManagerTests
             Times.Never());
     }
 
-    private (DownloadJob Job, string Dir, string Video, string Track, string Subtitle, string Obsolete) Bundle()
+    private (DownloadJob Job, string Dir, string Video, string Track, string Subtitle, string Obsolete) Upgrade(bool replaceOld)
     {
-        var dir = Path.Combine(Path.GetTempPath(), $"bundle_{Guid.NewGuid():N}");
+        // Laid out like a film: "Bond/Bond.mkv".
+        var dir = Path.Combine(Path.GetTempPath(), $"upgrade_{Guid.NewGuid():N}", "Bond");
         Directory.CreateDirectory(dir);
         var video = Path.Combine(dir, "Bond.mkv");
         var track = Path.Combine(dir, "Bond.eng.mka");
@@ -627,17 +626,18 @@ public class DownloadManagerTests
             File.WriteAllText(path, "old");
         }
 
-        var job = new DownloadJob { ItemId = "bond", Title = "Bond", ItemInfo = new VideoInfo { Title = "Bond" }, ReplaceAsBundle = true };
-        job.DownloadItems.Add(new DownloadItem { SourceUrl = "https://zdf.de/hd.mp4", DestinationPath = video, JobType = DownloadType.FFmpegDownload });
-        job.DownloadItems.Add(new DownloadItem { SourceUrl = "https://zdf.de/eng_hd.mp4", DestinationPath = track, JobType = DownloadType.AudioExtraction });
-        job.DownloadItems.Add(new DownloadItem { SourceUrl = "https://zdf.de/sub.vtt", DestinationPath = subtitle, JobType = DownloadType.SubtitleDownload });
-        job.FilesToRemove.Add(obsolete);
+        var newVideo = Path.Combine(dir, "Bond - 1080p.mkv");
+        var job = new DownloadJob { ItemId = "bond", Title = "Bond", ItemInfo = new VideoInfo { Title = "Bond" } };
+        job.DownloadItems.Add(new DownloadItem { SourceUrl = "https://zdf.de/hd.mp4", DestinationPath = newVideo, JobType = DownloadType.FFmpegDownload });
+        job.DownloadItems.Add(new DownloadItem { SourceUrl = "https://zdf.de/eng_hd.mp4", DestinationPath = Path.Combine(dir, "Bond - 1080p.eng.mka"), JobType = DownloadType.AudioExtraction });
+        job.DownloadItems.Add(new DownloadItem { SourceUrl = "https://zdf.de/sub.vtt", DestinationPath = Path.Combine(dir, "Bond - 1080p.deu.sdh.vtt"), JobType = DownloadType.SubtitleDownload });
+        job.VersionUpgrade = new VersionUpgrade(video, newVideo, replaceOld, "270p", [video, track, subtitle, obsolete], replaceOld ? null : "a subtitle file is not the plugin's");
 
         _validationServiceMock
             .Setup(s => s.ValidateUrlAsync(It.IsAny<string>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync(true);
 
-        // Every handler writes "new" to the path it is given - the staged one.
+        // Every handler writes "new" to the path it is given.
         _fileDownloaderMock.As<IDownloadHandler>()
             .Setup(h => h.ExecuteAsync(It.IsAny<DownloadItem>(), It.IsAny<DownloadJob>(), It.IsAny<IProgress<double>>(), It.IsAny<CancellationToken>()))
             .Returns((DownloadItem item, DownloadJob _, IProgress<double> _, CancellationToken _) =>
@@ -645,23 +645,14 @@ public class DownloadManagerTests
                 File.WriteAllText(item.DestinationPath, "new");
                 return Task.FromResult(true);
             });
-        SetLength(video + ".mvdl-new", TimeSpan.FromSeconds(7453.36));
-        SetLength(track + ".mvdl-new", TimeSpan.FromSeconds(7453.38));
         return (job, dir, video, track, subtitle, obsolete);
     }
 
-    private void SetLength(string path, TimeSpan length)
-    {
-        _ffmpegMock
-            .Setup(f => f.GetMediaInfoAsync(path, It.IsAny<CancellationToken>()))
-            .ReturnsAsync(new LocalMediaInfo { FilePath = path, Duration = length, FrameRate = 25 });
-    }
-
     [Fact]
-    public async Task ExecuteJobAsync_ShouldSwapInTheWholeEpisode_WhenEveryFileArrivedAndFits()
+    public async Task ExecuteJobAsync_ShouldPutTheBetterVersionInPlace_WhenEverythingCameAlong()
     {
         // Arrange
-        var (job, dir, video, track, subtitle, obsolete) = Bundle();
+        var (job, dir, video, track, subtitle, obsolete) = Upgrade(replaceOld: true);
         try
         {
             // Act
@@ -672,42 +663,45 @@ public class DownloadManagerTests
             Assert.All(new[] { video, track, subtitle }, p => Assert.Equal("new", File.ReadAllText(p)));
             Assert.False(File.Exists(obsolete));
             Assert.Equal(3, Directory.GetFiles(dir).Length);
-            Assert.Equal(new[] { video, track, subtitle }.OrderBy(p => p), job.DownloadItems.Select(i => i.DestinationPath).OrderBy(p => p));
-            Assert.All(result.ItemResults, r => Assert.DoesNotContain(".mvdl-new", r.DestinationPath, StringComparison.Ordinal));
+            Assert.Equal(new[] { video, track, subtitle }.Order(), job.DownloadItems.Select(i => i.DestinationPath).Order());
+            Assert.Equal(new[] { video, track, subtitle }.Order(), result.ItemResults.Select(r => r.DestinationPath).Order());
         }
         finally
         {
-            Directory.Delete(dir, recursive: true);
+            Directory.Delete(Path.GetDirectoryName(dir)!, recursive: true);
         }
     }
 
     [Fact]
-    public async Task ExecuteJobAsync_ShouldKeepTheWholeOldEpisode_WhenTheNewTrackDoesNotFitTheNewVideo()
+    public async Task ExecuteJobAsync_ShouldKeepBothVersions_AndLetTheBetterOneLead_WhenSomethingCouldNotComeAlong()
     {
-        // Arrange: the English track came out two frames longer than the video.
-        var (job, dir, video, track, subtitle, obsolete) = Bundle();
-        SetLength(track + ".mvdl-new", TimeSpan.FromSeconds(7453.44));
+        // Arrange
+        var (job, dir, video, track, subtitle, obsolete) = Upgrade(replaceOld: false);
         try
         {
             // Act
             var result = await _downloadManager.ExecuteJobAsync(job, Mock.Of<IProgress<double>>(), CancellationToken.None);
 
-            // Assert
-            Assert.False(result.Success);
-            Assert.All(new[] { video, track, subtitle, obsolete }, p => Assert.Equal("old", File.ReadAllText(p)));
-            Assert.Equal(4, Directory.GetFiles(dir).Length);
+            // Assert: the old film is renamed to "Bond - 270p.*", the better one stays "Bond - 1080p.*".
+            Assert.True(result.Success);
+            var names = Directory.GetFiles(dir).Select(Path.GetFileName).Order(StringComparer.Ordinal);
+            Assert.Equal(
+                new[] { "Bond - 1080p.deu.sdh.vtt", "Bond - 1080p.eng.mka", "Bond - 1080p.mkv", "Bond - 270p.deu.forced.vtt", "Bond - 270p.deu.sdh.vtt", "Bond - 270p.eng.mka", "Bond - 270p.mkv" },
+                names);
+            Assert.Equal("old", File.ReadAllText(Path.Combine(dir, "Bond - 270p.mkv")));
+            Assert.Equal("new", File.ReadAllText(Path.Combine(dir, "Bond - 1080p.mkv")));
         }
         finally
         {
-            Directory.Delete(dir, recursive: true);
+            Directory.Delete(Path.GetDirectoryName(dir)!, recursive: true);
         }
     }
 
     [Fact]
-    public async Task ExecuteJobAsync_ShouldKeepTheWholeOldEpisode_WhenOneFileFailsToDownload()
+    public async Task ExecuteJobAsync_ShouldRemoveTheNewFilesAndKeepTheOldVersion_WhenOneFileFailsToDownload()
     {
         // Arrange
-        var (job, dir, video, track, subtitle, obsolete) = Bundle();
+        var (job, dir, video, track, subtitle, obsolete) = Upgrade(replaceOld: true);
         _fileDownloaderMock.As<IDownloadHandler>()
             .Setup(h => h.ExecuteAsync(It.Is<DownloadItem>(i => i.JobType == DownloadType.SubtitleDownload), It.IsAny<DownloadJob>(), It.IsAny<IProgress<double>>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync(false);
@@ -723,7 +717,7 @@ public class DownloadManagerTests
         }
         finally
         {
-            Directory.Delete(dir, recursive: true);
+            Directory.Delete(Path.GetDirectoryName(dir)!, recursive: true);
         }
     }
 }

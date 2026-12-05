@@ -9,6 +9,7 @@ using Jellyfin.Plugin.MediathekViewDL.Services.Downloading;
 using Jellyfin.Plugin.MediathekViewDL.Services.Downloading.Clients;
 using Jellyfin.Plugin.MediathekViewDL.Services.Downloading.Handlers;
 using Jellyfin.Plugin.MediathekViewDL.Services.Downloading.Queue;
+using Jellyfin.Plugin.MediathekViewDL.Services.Downloading.Sync;
 using Jellyfin.Plugin.MediathekViewDL.Services.Library;
 using Jellyfin.Plugin.MediathekViewDL.Services.Media;
 using Jellyfin.Plugin.MediathekViewDL.Services.Metadata;
@@ -95,6 +96,9 @@ namespace Jellyfin.Plugin.MediathekViewDL
             serviceCollection.AddSingleton<IUndefinedAudioLanguageBackfill, UndefinedAudioLanguageBackfill>();
             // IMediathekViewApiClient is already registered via AddHttpClient above
             serviceCollection.AddTransient<IFFmpegService, FFmpegService>();
+            serviceCollection.AddTransient<ILanguageVersionSync, LanguageVersionSync>();
+            serviceCollection.AddTransient<IAudioTrackEmbedder, AudioTrackEmbedder>();
+            serviceCollection.AddTransient<IAudioTrackSync, AudioTrackSync>();
             serviceCollection.AddTransient<IFileDownloader, FileDownloader>();
             serviceCollection.AddTransient<IVideoQualitySelector, VideoQualitySelector>();
             serviceCollection.AddTransient<ISubscriptionProcessor, SubscriptionProcessor>();
@@ -110,6 +114,7 @@ namespace Jellyfin.Plugin.MediathekViewDL
             serviceCollection.AddTransient<IDownloadHandler, FFmpegDownloadHandler>();
             serviceCollection.AddTransient<IDownloadHandler, SubtitleDownloadHandler>();
             serviceCollection.AddTransient<IDownloadHandler, AudioExtractionHandler>();
+            serviceCollection.AddTransient<IDownloadHandler, AudioResyncHandler>();
             serviceCollection.AddTransient<IDownloadHandler, StreamingUrlHandler>();
 
             serviceCollection.AddTransient<IDownloadManager, DownloadManager>();

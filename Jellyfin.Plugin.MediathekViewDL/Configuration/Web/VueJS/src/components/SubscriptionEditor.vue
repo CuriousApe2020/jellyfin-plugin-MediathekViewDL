@@ -47,7 +47,7 @@ function toEnumValue(value, names, fallback) {
 // plugin cannot know the episode is there and would fetch a second video instead.
 const duplicateDetectionMessage = 'Ohne "Erweiterte Duplikaterkennung" sieht das Plugin nicht, welche Folgen bereits auf der Platte liegen. '
     + 'Tonspuren, die erst in einem späteren Lauf auftauchen, landen dann als zweites vollständiges Video statt als Tonspur '
-    + 'neben der vorhandenen Folge. Bitte die Duplikaterkennung einschalten oder das nachträgliche Hinzufügen abwählen.'
+    + 'in der vorhandenen Folge. Bitte die Duplikaterkennung einschalten oder das nachträgliche Hinzufügen abwählen.'
 const duplicateDetectionConflict = computed(() => {
     const download = editedSub.value?.Download ?? {}
     const accessibility = editedSub.value?.Accessibility ?? {}
@@ -360,7 +360,7 @@ function updateDate(target, field, value) {
                                 <label>
                                     <input v-model="editedSub.Download.DetectUndetectedSecondaryAudio" type="checkbox"> Fehlende Tonspuren finden
                                 </label>
-                                <p class="field-desc">Manche ARD-Titel zeigen in MediathekView nur einen Eintrag, obwohl im Player mehrere Sprachfassungen wählbar sind. Wenn aktiviert, werden solche Fassungen anhand des URL-Musters erkannt und als eigene Tonspur-Datei neben dem Hauptvideo gespeichert.</p>
+                                <p class="field-desc">Manche ARD-Titel zeigen in MediathekView nur einen Eintrag, obwohl im Player mehrere Sprachfassungen wählbar sind. Wenn aktiviert, werden solche Fassungen anhand des URL-Musters erkannt und ihre Tonspur synchron ins Hauptvideo eingebaut.</p>
                             </div>
                             <div class="checkbox-field">
                                 <label>
@@ -372,14 +372,14 @@ function updateDate(target, field, value) {
                                 <label>
                                     <input v-model="editedSub.Download.AddAudioToExistingEpisodes" type="checkbox"> Sprachfassungen nachträglich zu vorhandenen Folgen hinzufügen
                                 </label>
-                                <p class="field-desc">Taucht eine Sprachfassung erst auf, wenn die Folge schon auf der Platte liegt, wird nur deren Tonspur geladen und daneben gelegt. Ohne diese Option entsteht ein zweites Video. <strong>Setzt "Erweiterte Duplikaterkennung" voraus</strong> - nur sie liest die Bibliothek überhaupt ein.</p>
+                                <p class="field-desc">Taucht eine Sprachfassung erst auf, wenn die Folge schon auf der Platte liegt, wird sie geladen, mit der Folge synchronisiert und ihre Tonspur in die Folge eingebaut. Ohne diese Option entsteht ein zweites Video. <strong>Setzt "Erweiterte Duplikaterkennung" voraus</strong> - nur sie liest die Bibliothek überhaupt ein.</p>
                                 <p v-if="duplicateDetectionConflict" class="field-error">{{ duplicateDetectionMessage }}</p>
                             </div>
                             <div class="checkbox-field">
                                 <label>
                                     <input v-model="editedSub.Download.DownloadFullVideoForSecondaryAudio" type="checkbox"> Vollständiges Video für zusätzliche Sprachfassungen herunterladen
                                 </label>
-                                <p class="field-desc">Wenn aktiviert, wird die zusätzliche Fassung als vollständiges Video geladen. Andernfalls wird nur ihre Tonspur extrahiert und neben das vorhandene Video gelegt.</p>
+                                <p class="field-desc">Wenn aktiviert, wird die zusätzliche Fassung als vollständiges Video geladen. Andernfalls wird ihre Tonspur synchron ins vorhandene Video eingebaut (eine anders geschnittene Fassung bleibt als eigene Version daneben).</p>
                             </div>
                             <div class="field">
                                 <label>Wenn die Sprache der Originalversion nicht bestimmbar ist</label>
@@ -499,7 +499,7 @@ function updateDate(target, field, value) {
                         <label>
                             <input v-model="editedSub.Download.UpgradeQuality" :disabled="editedSub.Download.UseStreamingUrlFiles" type="checkbox"> Qualität automatisch verbessern
                         </label>
-                        <p class="field-desc">Ist eine Folge nur in schlechterer Qualität angekommen (z.B. weil die HD-Datei des Senders gerade nicht erreichbar war), wird sie ersetzt, sobald eine höher aufgelöste Fassung erreichbar ist - samt Tonspur-Dateien wie der Originalversion (<code>.eng.mka</code>). <b>Gleich lang</b> (höchstens 1 Bild Unterschied): Untertitel-Dateien und in der Videodatei Eingebettetes bleiben. <b>Andere Länge</b>: alles wird nach den Einstellungen dieses Abos neu geladen - Video, Tonspuren, Untertitel - und erst ersetzt, wenn alles da ist und zusammenpasst. Liegt etwas daneben, das sich nicht neu laden lässt (eigene Untertitel, selbst eingebaute Spuren), bleibt die Folge unverändert. Nur bei "Höchste zuerst", nicht bei .strm-Dateien.</p>
+                        <p class="field-desc">Ist eine Folge nur in schlechterer Qualität angekommen (z.B. weil die HD-Datei des Senders gerade nicht erreichbar war), wird sie ersetzt, sobald eine höher aufgelöste Fassung erreichbar ist. <b>Gleich lang</b> (höchstens 1 Bild Unterschied): Video und Tonspuren werden ersetzt, Untertitel und Eingebettetes bleiben. <b>Andere Länge</b>: die bessere Fassung kommt als neue Version (<code>Film - 1080p.mkv</code>) mit allen Sprachen, jede neu synchronisiert, und ersetzt die alte, wenn alles mitkam. Fehlt eine Sprache oder liegt Fremdes daneben (eigene Untertitel, selbst eingebaute Spuren), bleiben beide Versionen. Versetzte Tonspur-Dateien (<code>.eng.mka</code>) werden dabei repariert. Nur bei "Höchste zuerst", nicht bei .strm-Dateien.</p>
                     </div>
                 </div>
 
@@ -596,7 +596,7 @@ function updateDate(target, field, value) {
                             <label>
                                 <input v-model="editedSub.Accessibility.DetectUndetectedAudioDescription" type="checkbox"> Fehlende Tonspuren finden
                             </label>
-                            <p class="field-desc">Erkennt Audiodeskription am URL-Muster, auch wenn MediathekView dafür keinen eigenen Eintrag führt, und legt sie als Tonspur neben das Hauptvideo.</p>
+                            <p class="field-desc">Erkennt Audiodeskription am URL-Muster, auch wenn MediathekView dafür keinen eigenen Eintrag führt, und baut sie synchron als Tonspur ins Hauptvideo ein.</p>
                         </div>
                         <div class="checkbox-field">
                             <label>
@@ -608,7 +608,7 @@ function updateDate(target, field, value) {
                             <label>
                                 <input v-model="editedSub.Accessibility.AddAudioDescriptionToExistingEpisodes" type="checkbox"> Tonspuren nachträglich zu vorhandenen Folgen hinzufügen
                             </label>
-                            <p class="field-desc">Taucht die Fassung erst auf, wenn die Folge schon auf der Platte liegt, wird nur ihre Tonspur geladen und daneben gelegt. <strong>Setzt "Erweiterte Duplikaterkennung" im Reiter "Download" voraus.</strong></p>
+                            <p class="field-desc">Taucht die Fassung erst auf, wenn die Folge schon auf der Platte liegt, wird sie geladen, mit der Folge synchronisiert und ihre Tonspur in die Folge eingebaut. <strong>Setzt "Erweiterte Duplikaterkennung" im Reiter "Download" voraus.</strong></p>
                             <p v-if="duplicateDetectionConflict" class="field-error">{{ duplicateDetectionMessage }}</p>
                         </div>
                     </div>
@@ -623,7 +623,7 @@ function updateDate(target, field, value) {
                             <label>
                                 <input v-model="editedSub.Accessibility.DetectUndetectedClearSpeech" type="checkbox"> Fehlende Tonspuren finden
                             </label>
-                            <p class="field-desc">Erkennt klare Sprache am URL-Muster, auch wenn MediathekView dafür keinen eigenen Eintrag führt, und legt sie als Tonspur neben das Hauptvideo.</p>
+                            <p class="field-desc">Erkennt klare Sprache am URL-Muster, auch wenn MediathekView dafür keinen eigenen Eintrag führt, und baut sie synchron als Tonspur ins Hauptvideo ein.</p>
                         </div>
                         <div class="checkbox-field">
                             <label>
@@ -635,7 +635,7 @@ function updateDate(target, field, value) {
                             <label>
                                 <input v-model="editedSub.Accessibility.AddClearSpeechToExistingEpisodes" type="checkbox"> Tonspuren nachträglich zu vorhandenen Folgen hinzufügen
                             </label>
-                            <p class="field-desc">Taucht die Fassung erst auf, wenn die Folge schon auf der Platte liegt, wird nur ihre Tonspur geladen und daneben gelegt. <strong>Setzt "Erweiterte Duplikaterkennung" im Reiter "Download" voraus.</strong></p>
+                            <p class="field-desc">Taucht die Fassung erst auf, wenn die Folge schon auf der Platte liegt, wird sie geladen, mit der Folge synchronisiert und ihre Tonspur in die Folge eingebaut. <strong>Setzt "Erweiterte Duplikaterkennung" im Reiter "Download" voraus.</strong></p>
                             <p v-if="duplicateDetectionConflict" class="field-error">{{ duplicateDetectionMessage }}</p>
                         </div>
                     </div>
