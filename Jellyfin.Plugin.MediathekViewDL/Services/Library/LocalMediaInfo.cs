@@ -39,6 +39,11 @@ public record LocalMediaInfo
     public double? FrameRate { get; init; }
 
     /// <summary>
+    /// Gets the bit rate of the first audio stream in bits per second, if known.
+    /// </summary>
+    public long? AudioBitRate { get; init; }
+
+    /// <summary>
     /// Checks if the media info is valid (all properties have values).
     /// </summary>
     /// <returns>Returns true if all properties have values.</returns>

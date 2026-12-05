@@ -56,6 +56,12 @@ public class QualityUpgradeService : IQualityUpgradeService
     private const int UnknownQuality = int.MinValue;
 
     /// <summary>
+    /// How much higher the audio bit rate must be to count as better when the quality on disk is
+    /// unknown - the file on disk is a Matroska copy, measured a few percent high.
+    /// </summary>
+    private const double MinAudioBitRateGain = 1.1;
+
+    /// <summary>
     /// How much shorter a better version may be before it counts as possibly incomplete and is not
     /// used to replace a whole episode.
     /// </summary>
@@ -112,6 +118,12 @@ public class QualityUpgradeService : IQualityUpgradeService
         // Videos first: an upgrade takes the audio track files next to the video along, so those
         // must not be upgraded a second time on their own afterwards.
         var claimed = new HashSet<string>(StringComparer.Ordinal);
+
+        // MediathekView often lists the same film twice (e.g. on ZDF and ZDFneo, with the same
+        // URLs). The second listing was skipped at download time because the file existed, but the
+        // history recorded it with the same path - so each file is looked at once per run, or the
+        // same upgrade was probed and queued once per listing.
+        var checkedFiles = new HashSet<string>(StringComparer.Ordinal);
         var audioOnly = new List<(ResultItemDto Item, List<DownloadHistoryEntry> Entries)>();
         var run = new RunItems(downloadedItems);
         foreach (var (item, knownPath) in downloadedItems)
@@ -145,6 +157,11 @@ public class QualityUpgradeService : IQualityUpgradeService
                 continue;
             }
 
+            if (!checkedFiles.Add(videoEntries[^1].DownloadPath))
+            {
+                continue;
+            }
+
             var job = await TryUpgradeVideoAsync(subscription, item, videoEntries, run, cancellationToken).ConfigureAwait(false);
             if (job is not null)
             {
@@ -156,7 +173,7 @@ public class QualityUpgradeService : IQualityUpgradeService
 
         foreach (var (item, entries) in audioOnly)
         {
-            if (claimed.Contains(entries[^1].DownloadPath))
+            if (claimed.Contains(entries[^1].DownloadPath) || !checkedFiles.Add(entries[^1].DownloadPath))
             {
                 continue;
             }
@@ -474,6 +491,24 @@ public class QualityUpgradeService : IQualityUpgradeService
                     remoteDuration,
                     localDuration);
                 continue;
+            }
+
+            // An audio file has no resolution: when the history does not say which version is on
+            // disk (backfilled by the duplicate detection, or re-published with new URLs), only a
+            // clearly higher bit rate shows the other one is better. Without this every such track
+            // was downloaded again in the best version, even where that was already on disk.
+            if (downloaded.Quality == UnknownQuality
+                && !(local.AudioBitRate is long localRate && remote.AudioBitRate is long remoteRate && remoteRate > localRate * MinAudioBitRateGain))
+            {
+                _logger.LogInformation(
+                    "Not upgrading the audio track '{Path}': which version is on disk is unknown, and '{Url}' is not measurably better ({Remote} bit/s, the file {Local} bit/s).",
+                    path,
+                    url,
+                    remote.AudioBitRate,
+                    local.AudioBitRate);
+
+                // The candidates come best first: a lower one will not be better either.
+                break;
             }
 
             _logger.LogInformation("Upgrading the audio track '{Path}' of '{Title}' to the better quality '{Url}'.", path, item.Title, url);

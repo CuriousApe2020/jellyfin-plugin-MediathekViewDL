@@ -54,6 +54,11 @@ public class SubtitleDownloadHandler : IDownloadHandler
             // every remaining item writes into the same directory and would fail identically.
             throw;
         }
+        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+        {
+            // Downloads cancelled by the user: the DownloadManager stops the job. Not an error.
+            throw;
+        }
         catch (Exception ex)
         {
             _logger.LogError(ex, "Failed to download subtitle for {DestinationPath}", item.DestinationPath);

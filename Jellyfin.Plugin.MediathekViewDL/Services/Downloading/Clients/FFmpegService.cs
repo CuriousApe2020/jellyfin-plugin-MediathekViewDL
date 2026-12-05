@@ -82,7 +82,7 @@ public class FFmpegService : IFFmpegService
         _logger.LogInformation("Extracting audio from '{Input}' to '{Output}' with language '{Lang}'", videoUrl, outputAudioPath, languageCode);
 
         // Build ffmpeg arguments
-        var args = new List<string>
+        var args = new List<string>(FFmpegTransfer.ReconnectArguments(videoUrl))
         {
             "-i",
             videoUrl,
@@ -130,7 +130,7 @@ public class FFmpegService : IFFmpegService
         args.Add(outputAudioPath);
 
         var res = await ExecuteFFmpegAsync(args, cancellationToken, false, progress).ConfigureAwait(false);
-        return res.ExitCode == 0;
+        return res.ExitCode == 0 && IsCompleteTransfer(res.Error, videoUrl);
     }
 
     /// <inheritdoc />
@@ -223,7 +223,7 @@ public class FFmpegService : IFFmpegService
         string[] args =
         [
             "-v", "error",
-            "-show_entries", "stream=width,height,duration,codec_type,avg_frame_rate:format=duration,size",
+            "-show_entries", "stream=width,height,duration,codec_type,avg_frame_rate,bit_rate:format=duration,size,bit_rate",
             "-of", "json",
             actualUrlOrPath
         ];
@@ -300,7 +300,8 @@ public class FFmpegService : IFFmpegService
             Height = videoStream?.Height,
             Duration = duration,
             FileSize = fileSize,
-            FrameRate = ParseFrameRate(videoStream?.AvgFrameRate)
+            FrameRate = ParseFrameRate(videoStream?.AvgFrameRate),
+            AudioBitRate = ParseAudioBitRate(result.Streams, format)
         };
     }
 
@@ -358,6 +359,7 @@ public class FFmpegService : IFFmpegService
             args.Add(readRate.ToString(CultureInfo.InvariantCulture));
         }
 
+        args.AddRange(FFmpegTransfer.ReconnectArguments(url));
         args.Add("-i");
         args.Add(url);
 
@@ -398,9 +400,29 @@ public class FFmpegService : IFFmpegService
                 "FFmpeg download failed with exit code {ExitCode}. Error output (last 2000 chars): {Error}",
                 res.ExitCode,
                 res.Error?.Length > 2000 ? res.Error[^2000..] : res.Error);
+            return false;
         }
 
-        return res.ExitCode == 0;
+        return IsCompleteTransfer(res.Error, url);
+    }
+
+    /// <summary>
+    /// Checks that ffmpeg got the whole source: it exits with code 0 even when the connection broke
+    /// off midway, see <see cref="FFmpegTransfer"/>.
+    /// </summary>
+    private bool IsCompleteTransfer(string? ffmpegOutput, string url)
+    {
+        if (FFmpegTransfer.FindShortfall(ffmpegOutput) is not (TimeSpan expected, TimeSpan reached))
+        {
+            return true;
+        }
+
+        _logger.LogWarning(
+            "The transfer from '{Url}' broke off at {Reached} of {Expected}; discarding the incomplete file. The next run tries again.",
+            url,
+            reached,
+            expected);
+        return false;
     }
 
     /// <inheritdoc />
@@ -588,6 +610,30 @@ public class FFmpegService : IFFmpegService
         }
     }
 
+    /// <summary>
+    /// The first audio stream's bit rate. An MP4 states it per stream; a Matroska file copied from
+    /// one does not, so for an audio-only file the overall bit rate stands in (a few percent higher
+    /// for the container).
+    /// </summary>
+    private static long? ParseAudioBitRate(List<FfprobeStream> streams, FfprobeFormat? format)
+    {
+        var audio = streams.FirstOrDefault(s => s.CodecType == "audio");
+        if (audio is null)
+        {
+            return null;
+        }
+
+        if (long.TryParse(audio.BitRate, NumberStyles.None, CultureInfo.InvariantCulture, out var streamRate) && streamRate > 0)
+        {
+            return streamRate;
+        }
+
+        var audioOnly = streams.All(s => s.CodecType == "audio");
+        return audioOnly && long.TryParse(format?.BitRate, NumberStyles.None, CultureInfo.InvariantCulture, out var formatRate) && formatRate > 0
+            ? formatRate
+            : null;
+    }
+
     // Helper classes for JSON deserialization of ffprobe output
     private sealed record FfprobeOutput
     {
@@ -614,6 +660,9 @@ public class FFmpegService : IFFmpegService
 
         [JsonPropertyName("avg_frame_rate")]
         public string? AvgFrameRate { get; init; } // "25/1", "30000/1001", "0/0" when unknown
+
+        [JsonPropertyName("bit_rate")]
+        public string? BitRate { get; init; }
     }
 
     private sealed record FfprobeFormat
@@ -623,6 +672,9 @@ public class FFmpegService : IFFmpegService
 
         [JsonPropertyName("size")]
         public string? Size { get; init; } // Size as string
+
+        [JsonPropertyName("bit_rate")]
+        public string? BitRate { get; init; }
     }
 
     private sealed record ParseResult

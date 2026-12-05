@@ -101,6 +101,25 @@ public sealed class FFmpegDownloadHandlerReplaceTests : IDisposable
     }
 
     [Fact]
+    public async Task ExecuteAsync_ShouldRethrow_WhenTheUserCancelsTheDownloads()
+    {
+        // Arrange
+        var (item, job) = Upgrade(_length);
+        using var cts = new CancellationTokenSource();
+        await cts.CancelAsync();
+        _ffmpegMock
+            .Setup(f => f.DownloadFileAsync(It.IsAny<string>(), It.IsAny<string>(), It.IsAny<int>(), It.IsAny<IProgress<double>>(), It.IsAny<CancellationToken>(), It.IsAny<string>(), It.IsAny<bool>(), It.IsAny<MediaMetadata?>()))
+            .ThrowsAsync(new TaskCanceledException("A task was canceled."));
+
+        // Act
+        var act = () => _handler.ExecuteAsync(item, job, Mock.Of<IProgress<double>>(), cts.Token);
+
+        // Assert
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(act);
+        Assert.Equal("old 270p", File.ReadAllText(_videoPath));
+    }
+
+    [Fact]
     public async Task ExecuteAsync_ShouldReplaceTheOldFile_WhenItHasNoSubtitlesInside()
     {
         // Arrange
