@@ -41,8 +41,11 @@ public partial class AudioTrackSync : IAudioTrackSync
     /// <summary>How much the best shift must stand out from the next best one elsewhere.</summary>
     internal const double MinRatio = 1.4;
 
-    /// <summary>How far the shifts of the checkpoints may differ and still be the same.</summary>
+    /// <summary>How far a checkpoint may lie from the others and still agree.</summary>
     internal const double Agreement = 0.03;
+
+    /// <summary>How far a single checkpoint may be off before the tracks count as not lining up at all.</summary>
+    internal const double MaxOutlier = 0.15;
 
     private readonly IFFmpegService _ffmpegService;
     private readonly ILogger<AudioTrackSync> _logger;
@@ -113,27 +116,41 @@ public partial class AudioTrackSync : IAudioTrackSync
     }
 
     /// <summary>
-    /// Decides from the shifts of the checkpoints. Only agreement counts: differing shifts from sound
-    /// are not proof of a different edit (a checkpoint full of dialogue can mislead), so they leave
-    /// the decision to the picture.
+    /// Decides from the shifts of the checkpoints. Real films measure a few milliseconds apart and now
+    /// and then one checkpoint is off (a scene full of dialogue); what counts is that most checkpoints
+    /// agree and none is far off. Differing shifts from sound are no proof of a different edit, so a
+    /// clear disagreement leaves the decision to the picture.
     /// </summary>
     /// <param name="offsets">The shift per checkpoint, null where none stood out.</param>
-    /// <returns>Constant when the start and at least one more checkpoint agree and none disagrees; else unknown.</returns>
+    /// <returns>Constant with the median of the agreeing checkpoints; else unknown.</returns>
     internal static SyncVerdict Decide(IReadOnlyList<double?> offsets)
     {
-        if (offsets.Count == 0 || offsets[0] is not double start)
-        {
-            return SyncVerdict.Unknown;
-        }
-
         var measured = offsets.OfType<double>().ToList();
-        if (measured.Count < 2 || measured.Any(o => Math.Abs(o - start) > Agreement))
+        if (measured.Count < 2)
         {
             return new SyncVerdict(SyncKind.Unknown, 0, offsets);
         }
 
-        var sorted = measured.Order().ToList();
-        return SyncVerdict.Constant(sorted[sorted.Count / 2], offsets);
+        var median = Median(measured);
+        var agreeing = measured.Where(o => Math.Abs(o - median) <= Agreement).ToList();
+
+        // Without the start, more must agree: an edit before the first measured checkpoint would go unseen.
+        var needed = offsets.Count > 0 && offsets[0] is not null ? 2 : 3;
+        if (agreeing.Count < needed
+            || agreeing.Count * 3 < measured.Count * 2
+            || measured.Any(o => Math.Abs(o - median) > MaxOutlier))
+        {
+            return new SyncVerdict(SyncKind.Unknown, 0, offsets);
+        }
+
+        return SyncVerdict.Constant(Median(agreeing), offsets);
+    }
+
+    private static double Median(List<double> values)
+    {
+        var sorted = values.Order().ToList();
+        var mid = sorted.Count / 2;
+        return sorted.Count % 2 == 1 ? sorted[mid] : (sorted[mid - 1] + sorted[mid]) / 2;
     }
 
     /// <summary>The starts of the checkpoints: start, a third, two thirds and end.</summary>

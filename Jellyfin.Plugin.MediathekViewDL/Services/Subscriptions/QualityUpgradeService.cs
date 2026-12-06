@@ -400,7 +400,8 @@ public class QualityUpgradeService : IQualityUpgradeService
             var source = runItems.Find(entry.ItemId, path);
             var best = source is null ? null : Best(source);
             var smallest = source?.VideoUrls.OrderBy(v => v.Quality).Select(v => v.Url).FirstOrDefault();
-            var measureUrl = smallest ?? entry.VideoUrl ?? string.Empty;
+            // Not offered any more: sound alone - the recorded address is usually gone with it.
+            var measureUrl = smallest ?? string.Empty;
             var fallbacks = best is { } b ? b.Fallbacks.Prepend(b.Url).ToList() : new List<string>();
 
             var track = AudioTrackItem(subscription, path, measureUrl, TimeSpan.Zero, null);
@@ -516,10 +517,18 @@ public class QualityUpgradeService : IQualityUpgradeService
         }
 
         // 2. Track and subtitle files next to it.
+        var unrecordedSubtitles = new List<string>();
         foreach (var companion in Companions(videoPath))
         {
             var entry = await _historyRepository.GetLatestByDownloadPathAsync(companion, subscription.Id).ConfigureAwait(false);
             var name = Path.GetFileName(companion);
+            if (entry is null && !IsAudioFile(companion))
+            {
+                // Decided below, once it is known which subtitles the new version brings.
+                unrecordedSubtitles.Add(companion);
+                continue;
+            }
+
             if (entry is null)
             {
                 keptBecause.Add($"'{name}' was not downloaded by the plugin and cannot be fetched again");
@@ -566,6 +575,25 @@ public class QualityUpgradeService : IQualityUpgradeService
         };
         await _subtitleJobBuilder.AddSubtitlesAsync(subscription, job, item, url, paths, job.ItemInfo.Language, cancellationToken).ConfigureAwait(false);
 
+        // A subtitle file the history does not know (written by an older version, or by hand) is only
+        // lost if the new version brings no subtitle of that kind: "Film.deu.ttml" is covered by a fresh
+        // "Film - 1080p.deu.ttml" or ".deu.vtt".
+        var newSubtitleKinds = job.DownloadItems
+            .Where(i => i.JobType == DownloadType.SubtitleDownload)
+            .Select(i => SubtitleKind(Path.GetFileName(i.DestinationPath), Path.GetFileName(newBase)))
+            .ToHashSet(StringComparer.OrdinalIgnoreCase);
+        foreach (var subtitle in unrecordedSubtitles)
+        {
+            if (newSubtitleKinds.Contains(SubtitleKind(Path.GetFileName(subtitle), Path.GetFileName(oldBase))))
+            {
+                oldFiles.Add(subtitle);
+            }
+            else
+            {
+                keptBecause.Add($"'{Path.GetFileName(subtitle)}' was not downloaded by the plugin, and the new version brings no such subtitle");
+            }
+        }
+
         job.VersionUpgrade = new VersionUpgrade(
             videoPath,
             newVideoPath,
@@ -574,6 +602,19 @@ public class QualityUpgradeService : IQualityUpgradeService
             oldFiles,
             keptBecause.Count == 0 ? null : string.Join("; ", keptBecause));
         return job;
+    }
+
+    /// <summary>
+    /// The kind of a subtitle file: its name after the video's, without the extension - ".deu" or
+    /// ".deu.sdh" - so the same subtitle in another format counts as the same.
+    /// </summary>
+    /// <param name="fileName">The subtitle's file name.</param>
+    /// <param name="videoBaseName">The video's file name without extension.</param>
+    /// <returns>The kind.</returns>
+    internal static string SubtitleKind(string fileName, string videoBaseName)
+    {
+        var rest = fileName.StartsWith(videoBaseName, StringComparison.Ordinal) ? fileName[videoBaseName.Length..] : fileName;
+        return Path.ChangeExtension(rest, null) ?? rest;
     }
 
     /// <summary>

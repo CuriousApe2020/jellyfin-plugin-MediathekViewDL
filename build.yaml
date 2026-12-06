@@ -1,7 +1,7 @@
 ---
 name: "CuriousApes-MediathekView-Downloader"
 guid: "b24a1e41-befb-455c-8417-69b89f25c335"
-version: "0.0.0.45"
+version: "0.0.0.46"
 targetAbi: "12.0.0.0"
 framework: "net10.0"
 overview: "Sucht und lädt Inhalte aus den Mediatheken über die MediathekViewWeb-API. Community-Fork mit zusätzlichen Funktionen (Nebenspur-Erkennung, Originalversion-Sprachauflösung, Sender-übergreifende Tonspur-Gruppierung)."
@@ -18,6 +18,18 @@ artifacts:
 - "MediathekView.Api.CuriousApe2020Fork.dll"
 
 changelog: >
+  Verbessert anhand der ersten echten Pruefungen (79 alte Tonspuren:
+  59 per Ton, 7 per Bild eingebaut, alle hoechstens 61 ms versetzt):
+  der Tonvergleich duldet jetzt einige Millisekunden Streuung und einen
+  Ausreisser, der erste Pruefpunkt (oft dunkler Vorspann) ist bei drei
+  uebereinstimmenden anderen nicht mehr Pflicht - 17 der 20 unklaren
+  Faelle waeren damit eindeutig gewesen. Fuer nicht mehr angebotene
+  Sendungen wird keine tote Adresse mehr abgefragt. Eine alte
+  Untertitel-Datei ohne Verlaufseintrag haelt die alte Fassung nicht mehr
+  fest, wenn die bessere Fassung denselben Untertitel mitbringt. Das Log
+  meldet Spuren mit weniger als etwa einem Bild Versatz als synchron.
+
+  Zuvor in 0.0.0.45:
   Fehlerbehebungen aus einer Durchsicht:
 
   Sprachfassungen: Audiodeskription ("Film [AD].deu.mka") wurde keinem
