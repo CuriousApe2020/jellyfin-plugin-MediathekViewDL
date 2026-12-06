@@ -107,6 +107,11 @@ public class VideoQualitySelector : IVideoQualitySelector
                 var info = await _ffmpegService.GetMediaInfoAsync(stream.Url, cancellationToken).ConfigureAwait(false);
                 height = info?.Height;
             }
+            catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+            {
+                // The run was cancelled: not a resolution to remember as unknown.
+                throw;
+            }
             catch (Exception ex)
             {
                 _logger.LogWarning(ex, "Failed to probe the resolution of '{Url}'. Using fallback estimate.", stream.Url);

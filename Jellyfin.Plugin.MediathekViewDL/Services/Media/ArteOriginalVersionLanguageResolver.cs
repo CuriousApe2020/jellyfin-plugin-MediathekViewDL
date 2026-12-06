@@ -77,6 +77,11 @@ public class ArteOriginalVersionLanguageResolver : IBroadcasterOriginalVersionLa
             _logger.LogInformation("Original-version language lookup for '{Url}' resolved to '{Language}'.", itemWebsiteUrl, languageCode ?? "(not found)");
             return OriginalVersionLanguageLookup.FromLanguage(languageCode);
         }
+        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+        {
+            // The run was cancelled: not a lookup that failed (and must not be remembered as one).
+            throw;
+        }
         catch (Exception ex)
         {
             _logger.LogWarning(ex, "Failed to resolve original-version language for '{Url}'.", itemWebsiteUrl);

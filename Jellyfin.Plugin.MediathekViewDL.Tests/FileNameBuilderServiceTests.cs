@@ -27,6 +27,22 @@ namespace Jellyfin.Plugin.MediathekViewDL.Tests
             _libraryManagerMock.Setup(x => x.GetVirtualFolders(It.IsAny<bool>())).Returns(new List<VirtualFolderInfo>());
         }
 
+        [Theory]
+        [InlineData("..")]
+        [InlineData(".")]
+        [InlineData(" . ")]
+        public void SanitizeFileName_ShouldNotNameADirectory(string name)
+        {
+            // Arrange
+            var service = new FileNameBuilderService(_loggerMock.Object, _configProviderMock.Object, _libraryManagerMock.Object);
+
+            // Act
+            var sanitized = service.SanitizeFileName(name);
+
+            // Assert
+            Assert.Equal("_", sanitized);
+        }
+
         [Fact]
         public void SanitizeFileName_ShouldRemoveInvalidCharacters()
         {
