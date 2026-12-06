@@ -80,11 +80,25 @@ public sealed class DownloadQueueManager : IDownloadQueueManager, IDisposable
     {
         CleanupOldDownloads();
 
+        // A job reaches the history only once it finished. A subscription run while it still waits
+        // (a long queue takes hours) found the same item again and queued it a second time.
+        var plannedPaths = PlannedPaths(job);
+        var pending = _activeDownloads.Values.FirstOrDefault(d =>
+            d.Status is DownloadStatus.Queued or DownloadStatus.Downloading or DownloadStatus.Processing
+            && string.Equals(d.Job.ItemId, job.ItemId, StringComparison.Ordinal)
+            && d.PlannedPaths.Overlaps(plannedPaths));
+        if (pending is not null)
+        {
+            _logger.LogInformation("Not queueing '{Title}' again: it is still in the queue (ID: {Id}).", job.Title, pending.Id);
+            return;
+        }
+
         var activeDownload = new ActiveDownload
         {
             Job = job,
             Status = DownloadStatus.Queued,
             SubscriptionId = subscriptionId,
+            PlannedPaths = plannedPaths,
             // Linked to shutdown so Dispose() actually stops an in-progress download instead of
             // letting it run on against a disposed service scope.
             Cts = CancellationTokenSource.CreateLinkedTokenSource(_shutdownCts.Token)
@@ -379,6 +393,18 @@ public sealed class DownloadQueueManager : IDownloadQueueManager, IDisposable
             _logger.LogError(ex, "Error in download queue loop.");
         }
     }
+
+    /// <summary>
+    /// The files a job is planned to write (and to replace).
+    /// </summary>
+    /// <param name="job">The job.</param>
+    /// <returns>The paths.</returns>
+    internal static HashSet<string> PlannedPaths(DownloadJob job) =>
+        job.DownloadItems
+            .SelectMany(i => new[] { i.DestinationPath, i.ReplaceFilePath })
+            .OfType<string>()
+            .Where(p => p.Length > 0)
+            .ToHashSet(StringComparer.Ordinal);
 
     private async Task ExecuteDownloadAsync(ActiveDownload download)
     {

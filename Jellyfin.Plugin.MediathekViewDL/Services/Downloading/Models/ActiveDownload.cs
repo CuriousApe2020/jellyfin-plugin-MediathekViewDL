@@ -58,4 +58,12 @@ public class ActiveDownload
     /// </summary>
     [JsonIgnore]
     public CancellationTokenSource Cts { get; set; } = new();
+
+    /// <summary>
+    /// Gets or sets the files the job was planned to write, as they were when it was queued (a job's
+    /// paths change while it runs, e.g. for a track built into the video). Used to keep the same job
+    /// from being queued twice.
+    /// </summary>
+    [JsonIgnore]
+    public IReadOnlySet<string> PlannedPaths { get; set; } = new HashSet<string>();
 }

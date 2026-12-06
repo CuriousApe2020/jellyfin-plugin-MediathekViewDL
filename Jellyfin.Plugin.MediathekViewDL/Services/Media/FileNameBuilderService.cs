@@ -65,7 +65,11 @@ public class FileNameBuilderService : IFileNameBuilderService
     /// <inheritdoc />
     public string SanitizeFileName(string fileName)
     {
-        return string.Join("_", fileName.Split(_invalidFileNameChars));
+        var sanitized = string.Join("_", fileName.Split(_invalidFileNameChars));
+
+        // "." and ".." are valid characters but name the current and the parent directory: combined
+        // with a download path they would leave it.
+        return sanitized.Trim('.', ' ').Length == 0 ? "_" : sanitized;
     }
 
     /// <inheritdoc />

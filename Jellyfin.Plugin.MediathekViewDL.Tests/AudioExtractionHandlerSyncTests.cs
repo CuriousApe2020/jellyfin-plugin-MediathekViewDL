@@ -27,6 +27,7 @@ public sealed class AudioExtractionHandlerSyncTests : IDisposable
     private readonly Mock<IFFmpegService> _ffmpegMock = new();
     private readonly Mock<ILanguageVersionSync> _syncMock = new();
     private readonly Mock<IAudioTrackEmbedder> _embedderMock = new();
+    private readonly Mock<IAudioTrackSync> _soundMock = new();
     private readonly AudioExtractionHandler _handler;
 
     public AudioExtractionHandlerSyncTests()
@@ -60,6 +61,10 @@ public sealed class AudioExtractionHandlerSyncTests : IDisposable
                 return Task.FromResult(true);
             });
 
+        _soundMock
+            .Setup(s => s.MeasureAsync(It.IsAny<string>(), It.IsAny<string>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(SyncVerdict.Unknown);
+
         _handler = new AudioExtractionHandler(
             Mock.Of<ILogger<AudioExtractionHandler>>(),
             _ffmpegMock.Object,
@@ -67,7 +72,8 @@ public sealed class AudioExtractionHandlerSyncTests : IDisposable
             Mock.Of<IServerApplicationPaths>(),
             new QualityUpgradeRejections(TimeProvider.System),
             _syncMock.Object,
-            _embedderMock.Object);
+            _embedderMock.Object,
+            _soundMock.Object);
     }
 
     public void Dispose()
@@ -134,7 +140,7 @@ public sealed class AudioExtractionHandlerSyncTests : IDisposable
     {
         // Arrange
         var (audio, job) = Job();
-        _embedderMock.Setup(e => e.ContainsTrackAsync(_videoPath, "eng", It.IsAny<CancellationToken>())).ReturnsAsync(true);
+        _embedderMock.Setup(e => e.ContainsTrackAsync(_videoPath, "eng", false, It.IsAny<CancellationToken>())).ReturnsAsync(true);
 
         // Act
         var ok = await _handler.ExecuteAsync(audio, job, Mock.Of<IProgress<double>>(), CancellationToken.None);
@@ -153,9 +159,10 @@ public sealed class AudioExtractionHandlerSyncTests : IDisposable
         _ffmpegMock
             .Setup(f => f.GetMediaInfoAsync(It.Is<string>(p => p != _videoPath), It.IsAny<CancellationToken>()))
             .ReturnsAsync((string path, CancellationToken _) => new LocalMediaInfo { FilePath = path, Duration = TimeSpan.FromMinutes(100) });
+        // Stored with the original-language flag, as the old way did.
         _ffmpegMock
-            .Setup(f => f.ExtractAudioAsync(It.IsAny<string>(), It.IsAny<string>(), "eng", It.IsAny<IProgress<double>>(), It.IsAny<CancellationToken>()))
-            .Returns((string _, string output, string _, IProgress<double> _, CancellationToken _) =>
+            .Setup(f => f.RetagAudioLanguageAsync(It.IsAny<string>(), It.IsAny<string>(), "eng", true, It.IsAny<CancellationToken>()))
+            .Returns((string _, string output, string _, bool _, CancellationToken _) =>
             {
                 File.WriteAllText(output, "english audio");
                 return Task.FromResult(true);
@@ -277,5 +284,97 @@ public sealed class AudioExtractionHandlerSyncTests : IDisposable
                 "-disposition:a:1", "original"
             ],
             args);
+    }
+
+    [Fact]
+    public async Task ExecuteAsync_ShouldBuildTheTrackIn_WhenThePictureCannotTellButTheSoundLinesUp()
+    {
+        // Arrange: a static scene - too few cuts; music and effects line up at 2.36 s.
+        var (audio, job) = Job();
+        SetVerdict(SyncVerdict.Unknown);
+        _soundMock.Setup(s => s.MeasureAsync(_videoPath, It.IsAny<string>(), It.IsAny<CancellationToken>())).ReturnsAsync(SyncVerdict.Constant(2.36, [2.36, 2.36]));
+
+        // Act
+        var ok = await _handler.ExecuteAsync(audio, job, Mock.Of<IProgress<double>>(), CancellationToken.None);
+
+        // Assert
+        Assert.True(ok);
+        Assert.Equal(EmbeddedAudioTrack.HistoryPath(_videoPath, "eng"), audio.DestinationPath);
+        Assert.False(File.Exists(Path.Combine(_directory, "Film - Englisch.mkv")));
+        _embedderMock.Verify(e => e.EmbedAsync(It.Is<EmbedAudioRequest>(r => r.Offset == 2.36), It.IsAny<CancellationToken>()));
+    }
+
+    [Fact]
+    public async Task ExecuteAsync_ShouldKeepTheVersion_WhenThePictureShowsADifferentEdit_WhateverTheSoundSays()
+    {
+        // Arrange
+        var (audio, job) = Job();
+        SetVerdict(SyncVerdict.DifferentEdit([2.36, -3.4]));
+        _soundMock.Setup(s => s.MeasureAsync(_videoPath, It.IsAny<string>(), It.IsAny<CancellationToken>())).ReturnsAsync(SyncVerdict.Constant(2.36, [2.36, 2.36]));
+
+        // Act
+        await _handler.ExecuteAsync(audio, job, Mock.Of<IProgress<double>>(), CancellationToken.None);
+
+        // Assert
+        Assert.Equal(Path.Combine(_directory, "Film - Englisch.mkv"), audio.DestinationPath);
+        _soundMock.Verify(s => s.MeasureAsync(It.IsAny<string>(), It.IsAny<string>(), It.IsAny<CancellationToken>()), Times.Never());
+    }
+
+    [Fact]
+    public async Task ExecuteAsync_ShouldNameAnUndeterminedBuiltInTrack_InsteadOfDownloadingItAgain()
+    {
+        // Arrange: built in earlier as "und", the language is known now.
+        var (audio, job) = Job();
+        _embedderMock.Setup(e => e.RetagUndefinedAsync(_videoPath, "eng", false, It.IsAny<CancellationToken>())).ReturnsAsync(true);
+
+        // Act
+        var ok = await _handler.ExecuteAsync(audio, job, Mock.Of<IProgress<double>>(), CancellationToken.None);
+
+        // Assert
+        Assert.True(ok);
+        Assert.Equal(EmbeddedAudioTrack.HistoryPath(_videoPath, "eng"), audio.DestinationPath);
+        _ffmpegMock.Verify(f => f.DownloadFileAsync(It.IsAny<string>(), It.IsAny<string>(), It.IsAny<int>(), It.IsAny<IProgress<double>>(), It.IsAny<CancellationToken>(), It.IsAny<string>(), It.IsAny<bool>(), It.IsAny<MediaMetadata?>()), Times.Never());
+    }
+
+    [Fact]
+    public async Task ExecuteAsync_ShouldNotRecreateATrackFile_ThatAnUpgradeWasToReplaceButIsGone()
+    {
+        // Arrange: a track check built the file into the video while this upgrade waited.
+        var (audio, job) = Job();
+        audio.ReplaceFilePath = audio.DestinationPath;
+
+        // Act
+        var ok = await _handler.ExecuteAsync(audio, job, Mock.Of<IProgress<double>>(), CancellationToken.None);
+
+        // Assert
+        Assert.True(ok);
+        Assert.False(File.Exists(audio.DestinationPath));
+        _ffmpegMock.Verify(f => f.ExtractAudioFromWebAsync(It.IsAny<string>(), It.IsAny<string>(), It.IsAny<string>(), It.IsAny<bool>(), It.IsAny<bool>(), It.IsAny<bool>(), It.IsAny<IProgress<double>>(), It.IsAny<CancellationToken>()), Times.Never());
+    }
+
+    [Fact]
+    public void FindVideoNextTo_ShouldFindTheVideoOfAnAudioDescriptionTrack()
+    {
+        // Arrange
+        var track = Path.Combine(_directory, "Film [AD].deu.mka");
+
+        // Act
+        var video = AudioExtractionHandler.FindVideoNextTo(track);
+
+        // Assert
+        Assert.Equal(_videoPath, video);
+    }
+
+    [Fact]
+    public void TrackMetadata_ShouldNeverWriteAnEmptySource()
+    {
+        // Arrange: synchronised by sound for a programme no longer offered.
+        var request = new EmbedAudioRequest("/v.mkv", "/s.mka", string.Empty, "/o.mkv", 2.36, "eng", IsOriginal: true, IsAudioDescription: false, CleanLabel: false);
+
+        // Act
+        var args = AudioTrackEmbedder.TrackMetadata(request, 1);
+
+        // Assert
+        Assert.Contains($"MVDL_SOURCE={EmbeddedAudioTrack.UnknownSource}", args);
     }
 }

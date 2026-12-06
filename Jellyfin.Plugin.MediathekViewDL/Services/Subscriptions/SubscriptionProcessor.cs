@@ -13,6 +13,7 @@ using Jellyfin.Plugin.MediathekViewDL.Data;
 using Jellyfin.Plugin.MediathekViewDL.Services.Downloading.Clients;
 using Jellyfin.Plugin.MediathekViewDL.Services.Downloading.Models;
 using Jellyfin.Plugin.MediathekViewDL.Services.Downloading.Queue;
+using Jellyfin.Plugin.MediathekViewDL.Services.Downloading.Sync;
 using Jellyfin.Plugin.MediathekViewDL.Services.Library;
 using Jellyfin.Plugin.MediathekViewDL.Services.Media;
 using Jellyfin.Plugin.MediathekViewDL.Services.Metadata;
@@ -219,6 +220,17 @@ public class SubscriptionProcessor : ISubscriptionProcessor
         var updated = await _undefinedAudioLanguageBackfill
             .BackfillAsync(baseDirectory, configuredLanguage, recursive: true, cancellationToken)
             .ConfigureAwait(false);
+
+        // Tracks built into the video are not found by walking for "*.und.mka": the history names them.
+        var history = await _downloadHistoryRepository.GetBySubscriptionIdAsync(subscription.Id).ConfigureAwait(false);
+        var withUndefinedTrack = (history ?? [])
+            .Select(e => EmbeddedAudioTrack.TryParse(e.DownloadPath, out var video, out var language) && OriginalVersionLanguagePolicy.IsUndefined(language) ? video : null)
+            .OfType<string>()
+            .ToList();
+        if (withUndefinedTrack.Count > 0)
+        {
+            await _undefinedAudioLanguageBackfill.BackfillEmbeddedAsync(withUndefinedTrack, configuredLanguage, cancellationToken).ConfigureAwait(false);
+        }
 
         if (updated > 0)
         {

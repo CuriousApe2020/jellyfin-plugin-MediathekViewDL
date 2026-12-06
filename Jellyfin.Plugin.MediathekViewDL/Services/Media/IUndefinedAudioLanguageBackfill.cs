@@ -1,3 +1,4 @@
+using System.Collections.Generic;
 using System.Threading;
 using System.Threading.Tasks;
 
@@ -31,4 +32,13 @@ public interface IUndefinedAudioLanguageBackfill
     /// <param name="cancellationToken">The cancellation token.</param>
     /// <returns>True when a track was updated.</returns>
     Task<bool> BackfillEpisodeAsync(string? videoPath, string? languageCode, CancellationToken cancellationToken);
+
+    /// <summary>
+    /// Fills in the language of undetermined audio tracks the plugin built into the given videos.
+    /// </summary>
+    /// <param name="videoPaths">The videos (from the download history).</param>
+    /// <param name="languageCode">The language now configured.</param>
+    /// <param name="cancellationToken">The cancellation token.</param>
+    /// <returns>How many videos were updated.</returns>
+    Task<int> BackfillEmbeddedAsync(IEnumerable<string> videoPaths, string? languageCode, CancellationToken cancellationToken);
 }

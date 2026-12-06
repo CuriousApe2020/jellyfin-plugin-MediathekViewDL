@@ -255,4 +255,24 @@ public class FileDownloaderTests : IDisposable
         var content = await File.ReadAllTextAsync(path);
         Assert.Equal(TestUrl, content);
     }
+
+    [Fact]
+    public async Task DownloadFileAsync_ShouldFailAndLeaveNoFile_WhenTheServerClosesEarly()
+    {
+        // Arrange: 17 bytes arrive, 117 were announced.
+        var content = "test file content"u8.ToArray();
+        var path = Path.Combine(_tempDir, "subtitle.vtt");
+        var response = new HttpResponseMessage(HttpStatusCode.OK) { Content = new StreamContent(new MemoryStream(content)) };
+        response.Content.Headers.ContentLength = content.Length + 100;
+        _httpMessageHandlerMock.Protected()
+            .Setup<Task<HttpResponseMessage>>("SendAsync", ItExpr.Is<HttpRequestMessage>(r => r.RequestUri == new Uri(TestUrl)), ItExpr.IsAny<CancellationToken>())
+            .ReturnsAsync(response);
+
+        // Act
+        var result = await _downloader.DownloadFileAsync(TestUrl, path, null, CancellationToken.None);
+
+        // Assert: nothing a later run would skip as "already there".
+        Assert.False(result);
+        Assert.Empty(Directory.GetFiles(_tempDir));
+    }
 }

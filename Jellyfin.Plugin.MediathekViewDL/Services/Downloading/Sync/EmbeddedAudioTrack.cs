@@ -16,6 +16,12 @@ public static class EmbeddedAudioTrack
     /// <summary>Stream tag holding the measured offset of a built-in track, in seconds.</summary>
     public const string OffsetTag = "MVDL_OFFSET";
 
+    /// <summary>
+    /// The source noted on a built-in track whose source is not known (synchronised by sound, for a
+    /// programme no longer offered). Not a URL, so it never matches a search result.
+    /// </summary>
+    public const string UnknownSource = "unknown";
+
     private const string Marker = "#audio:";
 
     /// <summary>

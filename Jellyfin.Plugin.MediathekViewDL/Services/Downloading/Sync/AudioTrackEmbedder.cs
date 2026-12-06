@@ -6,6 +6,8 @@ using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
 using Jellyfin.Plugin.MediathekViewDL.Services.Downloading.Clients;
+using Jellyfin.Plugin.MediathekViewDL.Services.Downloading.Helpers;
+using Jellyfin.Plugin.MediathekViewDL.Services.Media;
 using Microsoft.Extensions.Logging;
 
 namespace Jellyfin.Plugin.MediathekViewDL.Services.Downloading.Sync;
@@ -98,11 +100,78 @@ public class AudioTrackEmbedder : IAudioTrackEmbedder
     }
 
     /// <inheritdoc />
-    public async Task<bool> ContainsTrackAsync(string videoPath, string languageCode, CancellationToken cancellationToken)
+    public async Task<bool> ContainsTrackAsync(string videoPath, string languageCode, bool isAudioDescription, CancellationToken cancellationToken)
     {
         var tracks = await VideoTracks.ListAsync(_ffmpegService, videoPath, cancellationToken).ConfigureAwait(false);
-        return tracks is not null && tracks.Any(t => t.Type == "audio" && t.IsPluginTrack && string.Equals(t.Language, languageCode, StringComparison.OrdinalIgnoreCase));
+        return tracks is not null && tracks.Any(t => IsPluginAudio(t, languageCode, isAudioDescription));
     }
+
+    /// <inheritdoc />
+    public async Task<bool> RetagUndefinedAsync(string videoPath, string languageCode, bool isAudioDescription, CancellationToken cancellationToken)
+    {
+        if (OriginalVersionLanguagePolicy.IsUndefined(languageCode))
+        {
+            return false;
+        }
+
+        using var hold = await VideoFileLock.AcquireAsync(videoPath, cancellationToken).ConfigureAwait(false);
+        var tracks = await VideoTracks.ListAsync(_ffmpegService, videoPath, cancellationToken).ConfigureAwait(false);
+        var audio = tracks?.Where(t => t.Type == "audio").ToList();
+        var index = audio?.FindIndex(t => IsPluginAudio(t, OriginalVersionLanguagePolicy.UndefinedLanguageCode, isAudioDescription)) ?? -1;
+        if (index < 0)
+        {
+            return false;
+        }
+
+        var directory = Path.GetDirectoryName(videoPath) ?? string.Empty;
+        var temporary = Path.Combine(directory, $"{Guid.NewGuid():N}.mkv.mvdl-tmp");
+        try
+        {
+            var stream = index.ToString(CultureInfo.InvariantCulture);
+            var dispositions = new List<string>();
+            if (languageCode != "deu")
+            {
+                dispositions.Add("original");
+            }
+
+            if (isAudioDescription)
+            {
+                dispositions.Add("visual_impaired");
+            }
+
+            string[] args =
+            [
+                "-nostdin", "-i", videoPath, "-map", "0", "-c", "copy",
+                $"-metadata:s:a:{stream}", $"language={languageCode}",
+                $"-disposition:a:{stream}", dispositions.Count > 0 ? string.Join("+", dispositions) : "0",
+                "-f", "matroska", "-y", temporary
+            ];
+            var result = await _ffmpegService.ExecuteFFmpegAsync(args, cancellationToken).ConfigureAwait(false);
+            if (result.ExitCode != 0 || !File.Exists(temporary))
+            {
+                _logger.LogWarning("Could not fill in the language '{Language}' of the undetermined track in '{Video}' (ffmpeg exit code {ExitCode}).", languageCode, videoPath, result.ExitCode);
+                return false;
+            }
+
+            FileReplacement.Replace(temporary, videoPath);
+            _logger.LogInformation("Filled in the language '{Language}' for the undetermined audio track built into '{Video}'.", languageCode, videoPath);
+            return true;
+        }
+        finally
+        {
+            if (File.Exists(temporary))
+            {
+                File.Delete(temporary);
+            }
+        }
+    }
+
+    private static bool IsPluginAudio(VideoTrack track, string languageCode, bool isAudioDescription) =>
+        track.Type == "audio"
+        && track.IsPluginTrack
+        && track.IsAudioDescription == isAudioDescription
+        // Matroska does not store "und" (it is its default): such a track has no language tag at all.
+        && string.Equals(track.Language ?? OriginalVersionLanguagePolicy.UndefinedLanguageCode, languageCode, StringComparison.OrdinalIgnoreCase);
 
     /// <summary>
     /// The metadata of the added track: language, dispositions, cleared broadcaster labels, and where
@@ -119,7 +188,8 @@ public class AudioTrackEmbedder : IAudioTrackEmbedder
             $"-metadata:{stream}",
             $"language={request.LanguageCode}",
             $"-metadata:{stream}",
-            $"{EmbeddedAudioTrack.SourceTag}={request.SourceUrl}",
+            // Never empty: an empty tag reads as no tag, and the track would look like someone else's.
+            $"{EmbeddedAudioTrack.SourceTag}={(string.IsNullOrWhiteSpace(request.SourceUrl) ? EmbeddedAudioTrack.UnknownSource : request.SourceUrl)}",
             $"-metadata:{stream}",
             $"{EmbeddedAudioTrack.OffsetTag}={Seconds(request.Offset)}",
         };

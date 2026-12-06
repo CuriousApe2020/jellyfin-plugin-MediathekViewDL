@@ -87,6 +87,16 @@ public class AudioResyncHandler : IDownloadHandler
             return true;
         }
 
+        // The video already holds this language, built in by the plugin (a track check that ran while an
+        // upgrade put the file back): the file next to it only doubles it.
+        if (await _embedder.ContainsTrackAsync(videoPath, language, item.IsAudioDescription, cancellationToken).ConfigureAwait(false))
+        {
+            File.Delete(trackPath);
+            item.DestinationPath = EmbeddedAudioTrack.HistoryPath(videoPath, language);
+            _logger.LogInformation("Removed '{Track}': '{Video}' already holds that language, built in and in sync.", trackPath, videoPath);
+            return true;
+        }
+
         // 1. By sound, from the files on disk: music and effects are the same in every language.
         //    Nothing is downloaded, and it works for programmes no longer in the Mediathek.
         var bySound = await _soundSync.MeasureAsync(videoPath, trackPath, cancellationToken).ConfigureAwait(false);
@@ -133,12 +143,16 @@ public class AudioResyncHandler : IDownloadHandler
                 IsOriginal: language != "deu",
                 item.IsAudioDescription,
                 item.CleanAudioTrackLabel);
-            if (!await _embedder.EmbedAsync(request, cancellationToken).ConfigureAwait(false))
+            using (await VideoFileLock.AcquireAsync(videoPath, cancellationToken).ConfigureAwait(false))
             {
-                return false;
+                if (!await _embedder.EmbedAsync(request, cancellationToken).ConfigureAwait(false))
+                {
+                    return false;
+                }
+
+                FileReplacement.Replace(outputPath, videoPath);
             }
 
-            FileReplacement.Replace(outputPath, videoPath);
             File.Delete(trackPath);
             item.DestinationPath = EmbeddedAudioTrack.HistoryPath(videoPath, language);
             if (offset == 0)

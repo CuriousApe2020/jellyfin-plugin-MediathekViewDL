@@ -190,4 +190,48 @@ public sealed class AudioResyncHandlerTests : IDisposable
         Assert.True(_rejections.IsRejected(AudioResyncHandler.RejectionKey(_trackPath)));
         _syncMock.Verify(s => s.MeasureAsync(It.IsAny<string>(), It.IsAny<string>(), It.IsAny<double>(), It.IsAny<CancellationToken>()), Times.Never());
     }
+
+    [Fact]
+    public async Task ExecuteAsync_ShouldRemoveTheTrackFile_WhenTheVideoAlreadyHoldsThatLanguageBuiltIn()
+    {
+        // Arrange
+        var (item, job) = Job();
+        _embedderMock.Setup(e => e.ContainsTrackAsync(_videoPath, "eng", false, It.IsAny<CancellationToken>())).ReturnsAsync(true);
+
+        // Act
+        var ok = await _handler.ExecuteAsync(item, job, Mock.Of<IProgress<double>>(), CancellationToken.None);
+
+        // Assert
+        Assert.True(ok);
+        Assert.False(File.Exists(_trackPath));
+        Assert.Equal("german", File.ReadAllText(_videoPath));
+        _embedderMock.Verify(e => e.EmbedAsync(It.IsAny<EmbedAudioRequest>(), It.IsAny<CancellationToken>()), Times.Never());
+    }
+
+    [Fact]
+    public void VideoTracks_ShouldRecogniseAPluginTrack_ByItsOffsetTag_EvenWithAnEmptySource()
+    {
+        // Arrange: written by 0.0.0.43 when synchronising by sound without a source.
+        var json = "{\"streams\":[{\"index\":2,\"codec_type\":\"audio\",\"disposition\":{\"visual_impaired\":0},\"tags\":{\"language\":\"eng\",\"MVDL_OFFSET\":\"2.36\"}}]}";
+
+        // Act
+        var track = Assert.Single(VideoTracks.Parse(json)!);
+
+        // Assert
+        Assert.True(track.IsPluginTrack);
+    }
+
+    [Fact]
+    public void VideoTracks_ShouldLeaveTheLanguageEmpty_ForAnUndeterminedTrack()
+    {
+        // Arrange: Matroska does not write "und" - the track has no language tag.
+        var json = "{\"streams\":[{\"index\":2,\"codec_type\":\"audio\",\"tags\":{\"MVDL_SOURCE\":\"https://example.org/en.mp4\"}}]}";
+
+        // Act
+        var track = Assert.Single(VideoTracks.Parse(json)!);
+
+        // Assert: counted as the plugin's undetermined track by the embedder.
+        Assert.True(track.IsPluginTrack);
+        Assert.Null(track.Language);
+    }
 }
