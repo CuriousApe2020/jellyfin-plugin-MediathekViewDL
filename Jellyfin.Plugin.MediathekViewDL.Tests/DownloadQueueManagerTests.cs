@@ -141,6 +141,30 @@ public class DownloadQueueManagerTests : IDisposable
     }
 
     [Fact]
+    public async Task QueueJob_ShouldNotQueueTheSameDownloadTwice_WhileItIsStillPending()
+    {
+        // Arrange: a second subscription run finds the episode again while its download still runs.
+        var manager = CreateManager(maxParallelDownloads: 1);
+        var jobs = SetupBlockingJobs();
+        DownloadJob Episode()
+        {
+            var job = CreateJob("A");
+            job.DownloadItems.Add(new DownloadItem { SourceUrl = "https://example.org/e1.mp4", DestinationPath = "/media/S01E01.mkv", JobType = DownloadType.FFmpegDownload });
+            return job;
+        }
+
+        manager.QueueJob(Episode());
+        await jobs.StartedA.Task.WaitAsync(TimeSpan.FromSeconds(10));
+
+        // Act
+        manager.QueueJob(Episode());
+
+        // Assert
+        Assert.Single(manager.GetActiveDownloads());
+        jobs.FinishA.SetResult();
+    }
+
+    [Fact]
     public async Task QueueJob_ShouldRunDownloadsInParallel_WhenMaxParallelDownloadsIsGreaterThanOne()
     {
         // Arrange

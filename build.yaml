@@ -1,7 +1,7 @@
 ---
 name: "CuriousApes-MediathekView-Downloader"
 guid: "b24a1e41-befb-455c-8417-69b89f25c335"
-version: "0.0.0.44"
+version: "0.0.0.45"
 targetAbi: "12.0.0.0"
 framework: "net10.0"
 overview: "Sucht und lädt Inhalte aus den Mediatheken über die MediathekViewWeb-API. Community-Fork mit zusätzlichen Funktionen (Nebenspur-Erkennung, Originalversion-Sprachauflösung, Sender-übergreifende Tonspur-Gruppierung)."
@@ -18,6 +18,28 @@ artifacts:
 - "MediathekView.Api.CuriousApe2020Fork.dll"
 
 changelog: >
+  Fehlerbehebungen aus einer Durchsicht:
+
+  Sprachfassungen: Audiodeskription ("Film [AD].deu.mka") wurde keinem
+  Video zugeordnet und daher weder synchron eingebaut noch repariert.
+  Eingebaute Spuren mit unbestimmter Sprache wurden nie benannt, und kam
+  ihre Sprache spaeter, waere sie ein zweites Mal eingebaut worden. Per
+  Ton ohne Quelladresse eingebaute Spuren galten spaeter als fremd. Ist
+  der Bildvergleich nicht messbar, wird vor einer eigenen Version der Ton
+  verglichen. Bei mehreren parallelen Downloads schreiben Einbau,
+  Pruefung und Qualitaetsverbesserung dieselbe Datei nacheinander.
+
+  Warteschlange: ein Download, der noch wartete, konnte vom naechsten
+  Abo-Lauf ein zweites Mal eingereiht werden.
+
+  Untertitel: brach die Uebertragung ab, blieb eine halbe Datei liegen,
+  die kein spaeterer Lauf ersetzte; ein vorzeitiges Verbindungsende galt
+  als Erfolg.
+
+  Abbrechen: Qualitaetsauswahl und Originalfassungs-Sprache (ARD, arte)
+  werteten einen Abbruch als Fehler und merkten sich das Ergebnis.
+
+  Zuvor in 0.0.0.44:
   Geaendert: die Pruefauftraege fuer alte Tonspur-Dateien heissen in der
   Download-Liste "Tonspur-Abgleich: <Titel>" - die meisten laden nichts
   herunter, sie vergleichen Dateien auf der Platte. Das Log trennt pro Abo
