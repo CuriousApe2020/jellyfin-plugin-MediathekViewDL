@@ -405,7 +405,8 @@ public class QualityUpgradeService : IQualityUpgradeService
 
             var track = AudioTrackItem(subscription, path, measureUrl, TimeSpan.Zero, null);
             var title = string.IsNullOrWhiteSpace(entry.Title) ? Path.GetFileNameWithoutExtension(path) : entry.Title;
-            var job = new DownloadJob { ItemId = entry.ItemId, Title = title, ItemInfo = new VideoInfo { Title = title, Language = "deu" } };
+            // Marked in the download list: most of these download nothing - they compare files on disk.
+            var job = new DownloadJob { ItemId = entry.ItemId, Title = $"Tonspur-Abgleich: {title}", ItemInfo = new VideoInfo { Title = title, Language = "deu" } };
             job.DownloadItems.Add(new DownloadItem
             {
                 SourceUrl = measureUrl,
