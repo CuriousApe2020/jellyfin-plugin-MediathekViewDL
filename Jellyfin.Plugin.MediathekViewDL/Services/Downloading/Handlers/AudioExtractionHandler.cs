@@ -26,6 +26,7 @@ public class AudioExtractionHandler : IDownloadHandler
     private readonly IServerApplicationPaths _appPaths;
     private readonly QualityUpgradeRejections _upgradeRejections;
     private readonly ILanguageVersionSync _sync;
+    private readonly IAudioTrackSync _soundSync;
     private readonly IAudioTrackEmbedder _embedder;
 
     /// <summary>
@@ -38,6 +39,7 @@ public class AudioExtractionHandler : IDownloadHandler
     /// <param name="upgradeRejections">Quality upgrades turned down recently.</param>
     /// <param name="sync">Measures how a language version is shifted against the video.</param>
     /// <param name="embedder">Builds a language version's audio into the video.</param>
+    /// <param name="soundSync">Measures the offset by sound when the picture cannot tell.</param>
     public AudioExtractionHandler(
         ILogger<AudioExtractionHandler> logger,
         IFFmpegService ffmpegService,
@@ -45,7 +47,8 @@ public class AudioExtractionHandler : IDownloadHandler
         IServerApplicationPaths appPaths,
         QualityUpgradeRejections upgradeRejections,
         ILanguageVersionSync sync,
-        IAudioTrackEmbedder embedder)
+        IAudioTrackEmbedder embedder,
+        IAudioTrackSync soundSync)
     {
         _logger = logger;
         _ffmpegService = ffmpegService;
@@ -54,6 +57,7 @@ public class AudioExtractionHandler : IDownloadHandler
         _upgradeRejections = upgradeRejections;
         _sync = sync;
         _embedder = embedder;
+        _soundSync = soundSync;
     }
 
     /// <inheritdoc />
@@ -82,6 +86,14 @@ public class AudioExtractionHandler : IDownloadHandler
                 _logger.LogWarning("Not adding the audio '{Path}': the video '{Video}' it belongs to was not downloaded.", item.DestinationPath, jobVideo);
                 return false;
             }
+        }
+
+        if (item.ReplaceFilePath is not null && !File.Exists(item.ReplaceFilePath))
+        {
+            // The track file this upgrade was to replace is gone - built into the video by a track
+            // check meanwhile, or removed. A new file next to the video would add the language twice.
+            _logger.LogInformation("Not upgrading '{Path}': the file is gone (built into the video meanwhile, or removed).", item.ReplaceFilePath);
+            return true;
         }
 
         _logger.LogInformation("Extracting audio for '{Title}' to '{Path}'.", job.Title, item.DestinationPath);
@@ -180,9 +192,11 @@ public class AudioExtractionHandler : IDownloadHandler
             return null;
         }
 
+        // "Film.eng.mka", and "Film [AD].deu.mka" for an audio description.
         var trackName = Path.GetFileName(trackPath);
         return Directory.EnumerateFiles(directory, "*.mkv")
-            .Where(v => trackName.StartsWith(Path.GetFileNameWithoutExtension(v) + ".", StringComparison.Ordinal))
+            .Where(v => trackName.StartsWith(Path.GetFileNameWithoutExtension(v) + ".", StringComparison.Ordinal)
+                || trackName.StartsWith(Path.GetFileNameWithoutExtension(v) + " [", StringComparison.Ordinal))
             .OrderByDescending(v => v.Length)
             .FirstOrDefault();
     }
@@ -207,9 +221,17 @@ public class AudioExtractionHandler : IDownloadHandler
             return true;
         }
 
-        if (await _embedder.ContainsTrackAsync(videoPath, languageCode, cancellationToken).ConfigureAwait(false))
+        if (await _embedder.ContainsTrackAsync(videoPath, languageCode, isAudioDescription, cancellationToken).ConfigureAwait(false))
         {
             _logger.LogDebug("'{Video}' already holds the '{Language}' audio the plugin built in.", videoPath, languageCode);
+            item.DestinationPath = EmbeddedAudioTrack.HistoryPath(videoPath, languageCode);
+            return true;
+        }
+
+        // Built in earlier as undetermined, its language known now: name it instead of downloading the
+        // same audio again and holding it twice.
+        if (await _embedder.RetagUndefinedAsync(videoPath, languageCode, isAudioDescription, cancellationToken).ConfigureAwait(false))
+        {
             item.DestinationPath = EmbeddedAudioTrack.HistoryPath(videoPath, languageCode);
             return true;
         }
@@ -230,7 +252,7 @@ public class AudioExtractionHandler : IDownloadHandler
             {
                 // An audio-only source has no picture to compare: stored next to the video as before.
                 _logger.LogInformation("'{Url}' has no picture to synchronise by; storing its audio as '{Path}'.", item.SourceUrl, item.DestinationPath);
-                var extracted = await _ffmpegService.ExtractAudioAsync(sourcePath, outputPath, languageCode, progress, cancellationToken).ConfigureAwait(false);
+                var extracted = await _ffmpegService.RetagAudioLanguageAsync(sourcePath, outputPath, languageCode, languageCode != "deu", cancellationToken).ConfigureAwait(false);
                 if (!extracted)
                 {
                     return false;
@@ -241,6 +263,17 @@ public class AudioExtractionHandler : IDownloadHandler
             }
 
             var verdict = await _sync.MeasureAsync(videoPath, sourcePath, cancellationToken).ConfigureAwait(false);
+            if (verdict.Kind == SyncKind.Unknown)
+            {
+                // Too few scene cuts to tell (a static scene, a concert): the sound may still line up.
+                // A different edit found by picture is never overruled.
+                var bySound = await _soundSync.MeasureAsync(videoPath, sourcePath, cancellationToken).ConfigureAwait(false);
+                if (bySound.Kind == SyncKind.Constant)
+                {
+                    verdict = bySound;
+                }
+            }
+
             if (verdict.Kind == SyncKind.Constant)
             {
                 var request = new EmbedAudioRequest(
@@ -253,12 +286,16 @@ public class AudioExtractionHandler : IDownloadHandler
                     IsOriginal: languageCode != "deu",
                     isAudioDescription,
                     item.CleanAudioTrackLabel);
-                if (!await _embedder.EmbedAsync(request, cancellationToken).ConfigureAwait(false))
+                using (await VideoFileLock.AcquireAsync(videoPath, cancellationToken).ConfigureAwait(false))
                 {
-                    return false;
+                    if (!await _embedder.EmbedAsync(request, cancellationToken).ConfigureAwait(false))
+                    {
+                        return false;
+                    }
+
+                    FileReplacement.Replace(outputPath, videoPath);
                 }
 
-                FileReplacement.Replace(outputPath, videoPath);
                 item.DestinationPath = EmbeddedAudioTrack.HistoryPath(videoPath, languageCode);
                 _logger.LogInformation(
                     "Built the '{Language}' audio of '{Title}' into '{Video}', moved by {Offset:0.000} s to fit the picture.",

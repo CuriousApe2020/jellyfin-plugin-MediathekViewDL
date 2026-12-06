@@ -141,6 +141,9 @@ public class FFmpegDownloadHandler : IDownloadHandler
             }
         }
 
+        // Read, merged and swapped in one go: a track check building into the same file in a parallel
+        // job would otherwise be lost, or lose this upgrade.
+        using var hold = await VideoFileLock.AcquireAsync(oldPath, cancellationToken).ConfigureAwait(false);
         var oldProbe = await _ffmpegService.ExecuteFFmpegAsync(UpgradeStreamMerge.ProbeArguments(oldPath), cancellationToken, useProbe: true).ConfigureAwait(false);
         var newProbe = await _ffmpegService.ExecuteFFmpegAsync(UpgradeStreamMerge.ProbeArguments(downloadedPath), cancellationToken, useProbe: true).ConfigureAwait(false);
         if (oldProbe.ExitCode != 0 || newProbe.ExitCode != 0)

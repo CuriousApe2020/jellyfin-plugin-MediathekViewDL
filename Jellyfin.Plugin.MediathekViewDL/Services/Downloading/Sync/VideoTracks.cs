@@ -61,7 +61,11 @@ public static class VideoTracks
                     s.Index,
                     s.CodecType ?? string.Empty,
                     tags.TryGetValue("language", out var language) ? LanguageCodes.Normalize(language) : null,
-                    tags.TryGetValue(EmbeddedAudioTrack.SourceTag, out var source) && source.Length > 0 ? source : null,
+                    // The offset tag is always written; an empty source (synchronised by sound, source
+                    // unknown) still marks the plugin's track.
+                    tags.TryGetValue(EmbeddedAudioTrack.SourceTag, out var source) && source.Length > 0
+                        ? source
+                        : tags.ContainsKey(EmbeddedAudioTrack.OffsetTag) ? EmbeddedAudioTrack.UnknownSource : null,
                     s.Disposition is not null && s.Disposition.TryGetValue("visual_impaired", out var ad) && ad == 1);
             })
             .ToList();

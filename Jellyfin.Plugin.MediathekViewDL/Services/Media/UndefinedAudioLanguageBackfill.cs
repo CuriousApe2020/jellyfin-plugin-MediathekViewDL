@@ -1,9 +1,12 @@
 using System;
+using System.Collections.Generic;
 using System.Globalization;
 using System.IO;
+using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
 using Jellyfin.Plugin.MediathekViewDL.Services.Downloading.Clients;
+using Jellyfin.Plugin.MediathekViewDL.Services.Downloading.Sync;
 using Microsoft.Extensions.Logging;
 
 namespace Jellyfin.Plugin.MediathekViewDL.Services.Media;
@@ -14,16 +17,19 @@ public class UndefinedAudioLanguageBackfill : IUndefinedAudioLanguageBackfill
     private const string UndefinedSuffix = ".und.mka";
 
     private readonly IFFmpegService _ffmpegService;
+    private readonly IAudioTrackEmbedder _embedder;
     private readonly ILogger<UndefinedAudioLanguageBackfill> _logger;
 
     /// <summary>
     /// Initializes a new instance of the <see cref="UndefinedAudioLanguageBackfill"/> class.
     /// </summary>
     /// <param name="ffmpegService">The ffmpeg service.</param>
+    /// <param name="embedder">Fills in the language of undetermined tracks built into a video.</param>
     /// <param name="logger">The logger.</param>
-    public UndefinedAudioLanguageBackfill(IFFmpegService ffmpegService, ILogger<UndefinedAudioLanguageBackfill> logger)
+    public UndefinedAudioLanguageBackfill(IFFmpegService ffmpegService, IAudioTrackEmbedder embedder, ILogger<UndefinedAudioLanguageBackfill> logger)
     {
         _ffmpegService = ffmpegService;
+        _embedder = embedder;
         _logger = logger;
     }
 
@@ -100,7 +106,10 @@ public class UndefinedAudioLanguageBackfill : IUndefinedAudioLanguageBackfill
 
         if (!File.Exists(source) || File.Exists(destination))
         {
-            return false;
+            // Built into the video instead of next to it (synchronised to the picture).
+            return !File.Exists(destination)
+                && File.Exists(videoPath)
+                && await _embedder.RetagUndefinedAsync(videoPath, language, isAudioDescription: false, cancellationToken).ConfigureAwait(false);
         }
 
         return await RetagAsync(source, destination, language, cancellationToken).ConfigureAwait(false);
@@ -110,6 +119,27 @@ public class UndefinedAudioLanguageBackfill : IUndefinedAudioLanguageBackfill
     /// Rewrites one file, writing the language into the file itself and only then removing the
     /// original - a failed remux must never cost the user the track they already had.
     /// </summary>
+    /// <inheritdoc />
+    public async Task<int> BackfillEmbeddedAsync(IEnumerable<string> videoPaths, string? languageCode, CancellationToken cancellationToken)
+    {
+        if (LanguageCodes.Normalize(languageCode) is not { } language || OriginalVersionLanguagePolicy.IsUndefined(language))
+        {
+            return 0;
+        }
+
+        var updated = 0;
+        foreach (var videoPath in videoPaths.Distinct(StringComparer.Ordinal).Where(File.Exists))
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            if (await _embedder.RetagUndefinedAsync(videoPath, language, isAudioDescription: false, cancellationToken).ConfigureAwait(false))
+            {
+                updated++;
+            }
+        }
+
+        return updated;
+    }
+
     private async Task<bool> RetagAsync(string source, string destination, string language, CancellationToken cancellationToken)
     {
         // Unique per attempt. Two subscription passes can walk the same library at the same time -

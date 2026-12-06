@@ -5,6 +5,7 @@ using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
 using Jellyfin.Plugin.MediathekViewDL.Services.Downloading.Clients;
+using Jellyfin.Plugin.MediathekViewDL.Services.Downloading.Sync;
 using Jellyfin.Plugin.MediathekViewDL.Services.Media;
 using Microsoft.Extensions.Logging;
 using Moq;
@@ -14,6 +15,7 @@ namespace Jellyfin.Plugin.MediathekViewDL.Tests;
 
 public class UndefinedAudioLanguageBackfillTests : IDisposable
 {
+    private readonly Mock<IAudioTrackEmbedder> _embedderMock = new();
     private readonly string _directory;
     private readonly Mock<IFFmpegService> _ffmpegServiceMock;
     private readonly UndefinedAudioLanguageBackfill _backfill;
@@ -41,6 +43,7 @@ public class UndefinedAudioLanguageBackfillTests : IDisposable
 
         _backfill = new UndefinedAudioLanguageBackfill(
             _ffmpegServiceMock.Object,
+            _embedderMock.Object,
             new Mock<ILogger<UndefinedAudioLanguageBackfill>>().Object);
     }
 
@@ -245,5 +248,35 @@ public class UndefinedAudioLanguageBackfillTests : IDisposable
         }
 
         GC.SuppressFinalize(this);
+    }
+
+    [Fact]
+    public async Task BackfillEpisodeAsync_ShouldNameAnUndeterminedTrackBuiltIntoTheVideo()
+    {
+        // Arrange: no "Film.und.mka" - the track was built into the video.
+        var video = Path.Combine(_directory, "Film.mkv");
+        File.WriteAllText(video, "video");
+        _embedderMock.Setup(e => e.RetagUndefinedAsync(video, "eng", false, It.IsAny<CancellationToken>())).ReturnsAsync(true);
+
+        // Act
+        var updated = await _backfill.BackfillEpisodeAsync(video, "eng", CancellationToken.None);
+
+        // Assert
+        Assert.True(updated);
+    }
+
+    [Fact]
+    public async Task BackfillEmbeddedAsync_ShouldNameTheUndeterminedTracksOfTheGivenVideos()
+    {
+        // Arrange
+        var video = Path.Combine(_directory, "Film.mkv");
+        File.WriteAllText(video, "video");
+        _embedderMock.Setup(e => e.RetagUndefinedAsync(video, "eng", false, It.IsAny<CancellationToken>())).ReturnsAsync(true);
+
+        // Act
+        var updated = await _backfill.BackfillEmbeddedAsync([video, video, Path.Combine(_directory, "gone.mkv")], "eng", CancellationToken.None);
+
+        // Assert: each existing video once.
+        Assert.Equal(1, updated);
     }
 }
