@@ -416,12 +416,13 @@ public sealed class DownloadQueueManager : IDownloadQueueManager, IDisposable
                 // ungrouped item on every future subscription run.
                 foreach (var item in download.Job.DownloadItems)
                 {
+                    // A track check's job title carries its marker for the download list; the history keeps the plain title.
                     await historyRepository.AddAsync(
                         item.SourceUrl,
                         item.SourceItemId ?? download.Job.ItemId,
                         download.SubscriptionId ?? Guid.Empty,
                         item.DestinationPath,
-                        download.Job.Title,
+                        item.JobType == DownloadType.AudioResync ? download.Job.ItemInfo.Title : download.Job.Title,
                         download.Job.ItemInfo.Language).ConfigureAwait(false);
                 }
 

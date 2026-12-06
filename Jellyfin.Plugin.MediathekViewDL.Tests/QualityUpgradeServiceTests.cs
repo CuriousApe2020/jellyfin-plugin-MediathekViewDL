@@ -501,6 +501,8 @@ public sealed class QualityUpgradeServiceTests : IDisposable
         // Assert: measured against what the track came from; the best English version is at hand
         // should it turn out to be cut differently.
         Assert.Equal("bond-eng", job.ItemId);
+        Assert.Equal("Tonspur-Abgleich: Bond", job.Title);
+        Assert.Equal("Bond", job.ItemInfo.Title);
         var item = Assert.Single(job.DownloadItems);
         Assert.Equal(DownloadType.AudioResync, item.JobType);
         Assert.Equal((EngLow, _engPath, _engPath, "eng"), (item.SourceUrl, item.DestinationPath, item.ReplaceFilePath, item.Language));

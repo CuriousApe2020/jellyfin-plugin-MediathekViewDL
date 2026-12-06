@@ -113,7 +113,13 @@ public class SubscriptionProcessor : ISubscriptionProcessor
             config.Download.DownloadSubtitles,
             cancellationToken).ConfigureAwait(false);
 
-        _logger.LogInformation("Found {Count} new items for '{SubscriptionName}'.", jobs.Count, subscription.Name);
+        var (newItems, upgrades, trackChecks) = CountJobKinds(jobs);
+        _logger.LogInformation(
+            "Found {Count} new items, {Upgrades} quality upgrades and {TrackChecks} audio track checks for '{SubscriptionName}'.",
+            newItems,
+            upgrades,
+            trackChecks,
+            subscription.Name);
 
         foreach (var job in jobs)
         {
@@ -437,6 +443,20 @@ public class SubscriptionProcessor : ISubscriptionProcessor
     /// Adds a quality-upgrade job for each already downloaded item that is now reachable in a better
     /// quality of the same length. Only when the subscription asks for it.
     /// </summary>
+    /// <summary>
+    /// Tells the jobs of a run apart for the log: new downloads, quality upgrades (replacing files
+    /// already on disk) and checks whether an audio track file is in sync with its video.
+    /// </summary>
+    /// <param name="jobs">The jobs.</param>
+    /// <returns>How many of each.</returns>
+    internal static (int NewItems, int Upgrades, int TrackChecks) CountJobKinds(IReadOnlyCollection<DownloadJob> jobs)
+    {
+        var trackChecks = jobs.Count(j => j.DownloadItems.Any(i => i.JobType == DownloadType.AudioResync));
+        var upgrades = jobs.Count(j => j.VersionUpgrade is not null
+            || (j.DownloadItems.Any(i => i.ReplaceFilePath is not null) && j.DownloadItems.All(i => i.JobType != DownloadType.AudioResync)));
+        return (jobs.Count - trackChecks - upgrades, upgrades, trackChecks);
+    }
+
     private async Task AddQualityUpgradesAsync(Subscription subscription, List<KnownDownload> downloadedItems, List<DownloadJob> jobs, CancellationToken cancellationToken)
     {
         if (!subscription.Download.UpgradeQuality)
