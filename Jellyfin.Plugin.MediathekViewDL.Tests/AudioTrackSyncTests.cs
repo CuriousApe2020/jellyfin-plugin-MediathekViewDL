@@ -130,4 +130,38 @@ public class AudioTrackSyncTests
         // Assert
         Assert.Equal(2, Array.IndexOf(onsets, onsets.Max()));
     }
+
+    [Theory]
+    [InlineData("Feuerball", 0.020, 0.021, -0.017, 0.020)]
+    [InlineData("Moonraker", -0.080, -0.040, -0.040, -0.040)]
+    [InlineData("The Founder", null, -0.009, 0.004, 0.002)]
+    [InlineData("Der Morgen stirbt nie", 0.024, 0.041, 0.044, -0.071)]
+    public void Decide_AcceptsRealMeasurements_WithAFewMillisecondsOfSpreadAndOneOutlier(string film, double? a, double? b, double? c, double? d)
+    {
+        // Arrange: measured on the user's library (0.0.0.43 rejected these as unclear).
+        double?[] offsets = [a, b, c, d];
+
+        // Act
+        var verdict = AudioTrackSync.Decide(offsets);
+
+        // Assert
+        Assert.True(verdict.Kind == SyncKind.Constant, film);
+        Assert.InRange(verdict.Offset, -0.05, 0.05);
+    }
+
+    [Theory]
+    [InlineData(0.000, null, null, null)]
+    [InlineData(null, null, -0.202, null)]
+    [InlineData(2.36, 2.36, -3.53, -3.53)]
+    public void Decide_StaysUnclear_ForASingleCheckpointOrADifferentEdit(double? a, double? b, double? c, double? d)
+    {
+        // Arrange
+        double?[] offsets = [a, b, c, d];
+
+        // Act
+        var verdict = AudioTrackSync.Decide(offsets);
+
+        // Assert
+        Assert.Equal(SyncKind.Unknown, verdict.Kind);
+    }
 }

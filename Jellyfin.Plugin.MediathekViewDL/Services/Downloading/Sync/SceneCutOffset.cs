@@ -80,20 +80,23 @@ internal static class SceneCutOffset
     /// <returns>The verdict.</returns>
     internal static SyncVerdict Decide(IReadOnlyList<double?> offsets, double tolerance)
     {
-        // The start decides where the track begins; without it nothing can be placed.
-        if (offsets.Count == 0 || offsets[0] is not double start)
+        var measured = offsets.OfType<double>().ToList();
+        if (measured.Count == 0)
         {
             return SyncVerdict.Unknown;
         }
 
-        var measured = offsets.OfType<double>().ToList();
-        if (measured.Any(o => Math.Abs(o - start) > tolerance))
+        var first = measured[0];
+        if (measured.Any(o => Math.Abs(o - first) > tolerance))
         {
             return SyncVerdict.DifferentEdit(offsets);
         }
 
-        // One checkpoint alone does not show that nothing was cut out later on.
-        return measured.Count >= 2 ? SyncVerdict.Constant(Median(measured), offsets) : SyncVerdict.Unknown;
+        // One checkpoint alone does not show that nothing was cut out later on. The start is often not
+        // measurable (dark opening titles); then three agreeing checkpoints are needed, since an edit
+        // before the first of them would go unseen.
+        var needed = offsets.Count > 0 && offsets[0] is not null ? 2 : 3;
+        return measured.Count >= needed ? SyncVerdict.Constant(Median(measured), offsets) : new SyncVerdict(SyncKind.Unknown, 0, offsets);
     }
 
     private static List<double> MatchedDifferences(IReadOnlyList<double> reference, IReadOnlyList<double> other, double offset, double tolerance)

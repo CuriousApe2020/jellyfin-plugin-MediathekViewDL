@@ -155,9 +155,10 @@ public class AudioResyncHandler : IDownloadHandler
 
             File.Delete(trackPath);
             item.DestinationPath = EmbeddedAudioTrack.HistoryPath(videoPath, language);
-            if (offset == 0)
+            if (Math.Abs(offset) < 0.045)
             {
-                _logger.LogInformation("'{Track}' was in sync; built it into '{Video}'.", trackPath, videoPath);
+                // Within about a frame: below what anyone hears, and below what measuring tells apart.
+                _logger.LogInformation("'{Track}' was in sync (within {Offset:0.000} s); built it into '{Video}'.", trackPath, Math.Abs(offset), videoPath);
             }
             else
             {

@@ -390,6 +390,22 @@ public sealed class QualityUpgradeServiceTests : IDisposable
     }
 
     [Fact]
+    public async Task BuildUpgradeJobsAsync_ShouldReplaceTheOld_WhenAnUnrecordedSubtitleComesWithTheNewVersion()
+    {
+        // Arrange: "Bond.deu.sdh.vtt" predates the history (as "Sag niemals nie.deu.ttml" did); the new
+        // version brings German subtitles for the hard of hearing itself.
+        File.WriteAllText(Path.Combine(_directory, "Bond.deu.sdh.vtt"), "WEBVTT");
+        SetProbe(Hd, 1080, _length + TimeSpan.FromSeconds(2));
+
+        // Act
+        var job = Assert.Single(await Run(Bond("https://utstreaming.zdf.de/F1_hoh_deu_Bond.xml")));
+
+        // Assert
+        Assert.True(job.VersionUpgrade!.ReplaceOld);
+        Assert.Contains(Path.Combine(_directory, "Bond.deu.sdh.vtt"), job.VersionUpgrade.OldFiles);
+    }
+
+    [Fact]
     public async Task BuildUpgradeJobsAsync_ShouldNotQueueTheNewVersionAgain_WhenItExistsAlready()
     {
         // Arrange: an earlier upgrade kept both versions.
@@ -535,10 +551,10 @@ public sealed class QualityUpgradeServiceTests : IDisposable
         // Act: the English item is not among this run's results.
         var job = Assert.Single(await Run(Bond()));
 
-        // Assert: no best version to fall back on - the sound decides, or the recorded source.
+        // Assert: the sound decides - the recorded address is usually gone with the programme.
         var item = Assert.Single(job.DownloadItems);
         Assert.Equal(DownloadType.AudioResync, item.JobType);
-        Assert.Equal(EngLow, item.SourceUrl);
+        Assert.Equal(string.Empty, item.SourceUrl);
         Assert.Empty(item.FallbackSourceUrls!);
     }
 

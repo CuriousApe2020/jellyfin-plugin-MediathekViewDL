@@ -166,4 +166,17 @@ public class SceneCutOffsetTests
         // Assert
         Assert.Equal(expected, lead, 6);
     }
+
+    [Fact]
+    public void Decide_ReturnsConstant_WithoutTheStart_WhenThreeCheckpointsAgree()
+    {
+        // Arrange: dark opening titles - as measured for "Bluff" on the user's library.
+        double?[] offsets = [null, -0.000, -0.000, 0.000];
+
+        // Act
+        var verdict = SceneCutOffset.Decide(offsets, Frame);
+
+        // Assert
+        Assert.Equal(SyncKind.Constant, verdict.Kind);
+    }
 }
