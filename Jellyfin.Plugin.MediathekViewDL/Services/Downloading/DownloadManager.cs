@@ -24,6 +24,7 @@ public class DownloadManager : IDownloadManager
     private readonly IEnumerable<IDownloadHandler> _downloadHandlers;
     private readonly IUrlValidationService _urlValidationService;
     private readonly IHlsLiveStreamDetector _liveStreamDetector;
+    private readonly IEpisodeMetadataEnricher _metadataEnricher;
 
     /// <summary>
     /// Initializes a new instance of the <see cref="DownloadManager"/> class.
@@ -33,18 +34,21 @@ public class DownloadManager : IDownloadManager
     /// <param name="downloadHandlers">The download handlers.</param>
     /// <param name="urlValidationService">The URL validation service.</param>
     /// <param name="liveStreamDetector">Tells HLS recordings apart from live streams.</param>
+    /// <param name="metadataEnricher">Completes episode NFO data from TMDB before it is written.</param>
     public DownloadManager(
         ILogger<DownloadManager> logger,
         INfoService nfoService,
         IEnumerable<IDownloadHandler> downloadHandlers,
         IUrlValidationService urlValidationService,
-        IHlsLiveStreamDetector liveStreamDetector)
+        IHlsLiveStreamDetector liveStreamDetector,
+        IEpisodeMetadataEnricher metadataEnricher)
     {
         _logger = logger;
         _nfoService = nfoService;
         _downloadHandlers = downloadHandlers;
         _urlValidationService = urlValidationService;
         _liveStreamDetector = liveStreamDetector;
+        _metadataEnricher = metadataEnricher;
     }
 
     /// <summary>
@@ -245,6 +249,13 @@ public class DownloadManager : IDownloadManager
         var mediaLanded = itemResults.Any(r => r.Success && r.JobType != DownloadType.SubtitleDownload);
         if (mediaLanded && !notWritable && job.NfoMetadata is not null && !File.Exists(job.NfoMetadata.FilePath))
         {
+            // Best effort and never throwing except on cancellation - which must not cost the NFO
+            // of a video that did land, so a cancelled job skips the lookup instead.
+            if (!cancelled)
+            {
+                await _metadataEnricher.EnrichAsync(job.NfoMetadata, cancellationToken).ConfigureAwait(false);
+            }
+
             _nfoService.CreateNfo(job.NfoMetadata);
         }
 

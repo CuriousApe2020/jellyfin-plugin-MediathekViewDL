@@ -561,6 +561,13 @@ function updateDate(target, field, value) {
                         </label>
                         <p class="field-desc">Erstellt eine .nfo Datei mit Metadaten (Beschreibung, Episodennummer) neben der Videodatei.</p>
                     </div>
+                    <div v-if="editedSub.Metadata.CreateNfo" class="sub-options">
+                        <div class="field">
+                            <label class="field-label">TMDB-Serie (ID oder Link)</label>
+                            <input v-model="editedSub.Metadata.TmdbSeriesId" type="text" class="field-input" placeholder="z.B. https://www.themoviedb.org/tv/12345-bares-fur-rares">
+                            <p class="field-desc">Ergänzt jede neue Folge aus TMDB – zugeordnet über das <strong>Sendedatum</strong>, nicht über Staffel/Folge. Deine eigene Zählung (z.B. Staffel = Jahr) bleibt unverändert. Übernommen werden das Episodenbild (<code>-thumb.jpg</code>) und, nur wenn die Mediathek keine hat, die Beschreibung. Benötigt einen TMDB-API-Schlüssel in den Einstellungen (Netzwerk). Leer = aus.</p>
+                        </div>
+                    </div>
                     <div class="checkbox-field">
                         <label>
                             <input v-model="editedSub.Metadata.AppendDateToTitle" type="checkbox"> Datum an Titel anhängen

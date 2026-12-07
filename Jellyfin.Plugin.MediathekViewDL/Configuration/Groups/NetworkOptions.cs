@@ -48,4 +48,11 @@ public record NetworkOptions
     /// Gets or sets the User-Agent header to use for download requests.
     /// </summary>
     public string UserAgent { get; set; } = "MediatekViewDL/1";
+
+    /// <summary>
+    /// Gets or sets the TMDB API key (v3) or read access token (v4). Needed only for subscriptions
+    /// that have a TMDB series id set: their episodes then get TMDB's episode image and, where the
+    /// Mediathek has none, its description - matched by broadcast date, not season/episode number.
+    /// </summary>
+    public string TmdbApiKey { get; set; } = string.Empty;
 }

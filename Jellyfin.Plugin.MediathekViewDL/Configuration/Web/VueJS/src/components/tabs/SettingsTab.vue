@@ -38,6 +38,7 @@ const searchMaxPages = ref(5)
 // Network
 const allowUnknownDomains = ref(false)
 const allowHttp = ref(false)
+const tmdbApiKey = ref('')
 const apiBaseUrl = ref('')
 const zappApiBaseUrl = ref('')
 const testingZappConnection = ref(false)
@@ -203,6 +204,7 @@ async function loadConfig() {
     // Network
     allowUnknownDomains.value = config.Network?.AllowUnknownDomains ?? false
     allowHttp.value = config.Network?.AllowHttp ?? false
+    tmdbApiKey.value = config.Network?.TmdbApiKey ?? ''
     apiBaseUrl.value = config.Network?.ApiBaseUrl ?? ''
     zappApiBaseUrl.value = config.Network?.ZappApiBaseUrl ?? ''
 
@@ -311,6 +313,7 @@ async function saveConfig() {
     if (!config.Network) config.Network = {}
     config.Network.AllowUnknownDomains = allowUnknownDomains.value
     config.Network.AllowHttp = allowHttp.value
+    config.Network.TmdbApiKey = tmdbApiKey.value.trim()
     const defaultApiBaseUrl = 'https://mediathekviewweb.de'
     config.Network.ApiBaseUrl = (apiBaseUrl.value || '').trim() || defaultApiBaseUrl
     const defaultZappApiBaseUrl = 'https://api.zapp.mediathekview.de'
@@ -708,6 +711,11 @@ onMounted(() => {
           <div class="checkbox-field">
             <label><input v-model="allowHttp" type="checkbox"> HTTP Downloads erlauben</label>
             <p class="field-desc">Dies kann notwendig sein, da manche URLs kein HTTPS unterstützen. Es wird empfohlen, dies deaktiviert zu lassen.</p>
+          </div>
+          <div class="field">
+            <label class="field-label">TMDB-API-Schlüssel</label>
+            <input v-model="tmdbApiKey" type="password" class="field-input" autocomplete="off" placeholder="API-Schlüssel (v3) oder Lesezugriffs-Token (v4)">
+            <p class="field-desc">Nur nötig für Abos mit eingetragener TMDB-Serie: Episodenbild und fehlende Beschreibungen werden dann über das Sendedatum von TMDB geholt. Kostenlos erhältlich unter themoviedb.org → Einstellungen → API.</p>
           </div>
         </div>
       </details>

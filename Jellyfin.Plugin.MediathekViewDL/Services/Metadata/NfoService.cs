@@ -78,6 +78,14 @@ public class NfoService : INfoService
                 // ignored
             }
 
+            // First broadcast day: Jellyfin reads it as the premiere date. German local day, like
+            // the date the season/episode numbers were derived from.
+            if (item is { AirDate: not null, IsEpisode: true })
+            {
+                var aired = EpisodeMetadataEnricher.ToGermanDate(item.AirDate.Value);
+                root.Add(new XElement("aired", aired.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture)));
+            }
+
             // Studio / Channel
             if (!string.IsNullOrWhiteSpace(item.Studio))
             {

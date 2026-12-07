@@ -133,6 +133,7 @@ Hier konfigurieren Sie das globale Verhalten des Plugins. Die Einstellungen sind
 | **Parallele Downloads** | Anzahl der gleichzeitig laufenden Downloads (1–10, Standard: 1). |
 | **Bibliotheks-Scan** | Aktualisiert die Jellyfin-Bibliothek automatisch nach fertigen Downloads. |
 | **MediathekViewWeb API Base-URL** | Basis-URL des MediathekViewWeb Servers (ohne `/api`, die wird automatisch ergänzt). Leer lassen für den Standard (`https://mediathekviewweb.de`). Kann z. B. auf einen lokalen Testserver (`http://localhost:8000`) gesetzt werden, um neue Backend-Features von MediathekViewWeb zu testen. Über den 🔌-Button neben dem Feld wird die Verbindung geprüft (`<Base-URL>/stats` muss mit 200 und "Server is up and running" antworten). |
+| **TMDB-API-Schlüssel** | Nur für Abos mit eingetragener TMDB-Serie (siehe [TMDB-Episodenbilder & Beschreibungen](#-tmdb-episodenbilder--beschreibungen-nach-sendedatum)). API-Schlüssel (v3) oder Lesezugriffs-Token (v4), kostenlos bei themoviedb.org → Einstellungen → API. |
 | **Zapp API Base-URL** | Basis-URL der Zapp API (ohne `/v1`, die wird automatisch ergänzt). Leer lassen für den Standard (`https://api.zapp.mediathekview.de`). Kann z. B. auf einen lokalen Testserver (`http://localhost:3000`) gesetzt werden, um neue Backend-Features der Zapp API zu testen. |
 
 ### 📺 Abonnements (Automatische Downloads)
@@ -162,7 +163,8 @@ Das Herzstück des Plugins. Hier definieren Sie, was regelmäßig gesucht wird.
 | **Staffeln bei arte** | MediathekView liefert arte-Serien ohne Staffel im Titel ("... - (1/8)" für jede Staffel). Das Plugin liest Staffel und Folge dann aus arte's Seitenadresse (`...-staffel-3-1-8/`), damit jede Staffel ihre eigene Datei bekommt (`S03E01`). |
 | **Nur Serien herunterladen** | Lädt nur Inhalte, bei denen Staffel und Episode (SxxExx) erkannt wurden (`EnforceSeriesParsing`). |
 | **Absolute Nummerierung erlauben** | Erlaubt Episoden wie "Episode 5" statt "S01E05". (Nur aktiv wenn "Nur Serien" aktiv). |
-| **Metadaten (.nfo) erstellen** | Generiert NFO-Dateien mit Beschreibungen und Tags für Jellyfin/Kodi. |
+| **Metadaten (.nfo) erstellen** | Generiert NFO-Dateien mit Beschreibungen und Tags für Jellyfin/Kodi. Enthält auch das Sendedatum (`<aired>`). |
+| ↳ **TMDB-Serie (ID oder Link)** | Ergänzt neue Folgen aus TMDB, zugeordnet über das **Sendedatum** statt über Staffel/Folge: Episodenbild (`-thumb.jpg`) und, nur wenn die Mediathek keine liefert, die Beschreibung. Siehe [TMDB-Episodenbilder & Beschreibungen](#-tmdb-episodenbilder--beschreibungen-nach-sendedatum). |
 | **Sprachfassungen** (Reiter *Download*) | Entscheidet, welche Sprachfassungen überhaupt gespeichert werden: *Alle Sprachen* (Standard) oder *Nur bestimmte Sprachen* mit einer Liste von ISO-Codes (`deu, eng`). Der Filter gilt auch für die Hauptspur - ist deren Sprache nicht dabei, wird die passende Fassung als Video geladen, und findet sich keine, wird die Sendung übersprungen. Ohne erkennbare Sprache gilt eine Hauptspur als Deutsch. |
 | ↳ **Fehlende Tonspuren finden** | Erkennt weitere Sprachfassungen am URL-Muster (ARD) und baut ihre Tonspur synchron ins Video ein (siehe [Sprachfassungen synchron](#-sprachfassungen-synchron)). |
 | ↳ **Verwandte Suchtreffer mit zusätzliche Tonspuren finden** | Führt eigenständige Suchtreffer derselben Folge (arte, ZDF/ZDFneo/3sat) als zusätzliche Tonspur zusammen - synchron ins Video eingebaut. |
@@ -206,6 +208,39 @@ Bei eingeschalteter **Qualität automatisch verbessern** werden außerdem `.eng.
 * Nur wenn der Ton keinen eindeutigen, überall gleichen Versatz ergibt und die Sendung noch angeboten wird: **über das Bild**, in der kleinsten Qualitätsstufe und in kurzen Abschnitten von den Servern des Senders gelesen (grob 100-150 MB pro Spur).
 * Passt ein Versatz, wird die vorhandene Datei verschoben in die `.mkv` eingebaut (ohne erneuten Download); ist die Fassung anders geschnitten, kommt sie als eigenes Video. Ließ sich nichts messen, bleibt die Datei und wird nach einer Woche erneut geprüft.
 
+#### 🖼️ TMDB-Episodenbilder & Beschreibungen (nach Sendedatum)
+
+Für tägliche Sendungen wie *Bares für Rares*, deren Bibliothek **Staffel = Kalenderjahr** zählt (`Staffel 2025`, `S2025E088`), während TMDB fortlaufend zählt (*Season 16*) und die Staffelgrenzen nicht auf den 1. Januar legt. Jellyfins eigener TMDB-Abgleich über Staffel/Folge findet dann die falschen Folgen. Stattdessen holt das Plugin die Daten selbst, **über das Sendedatum**, und legt sie lokal ab:
+
+* **Episodenbild:** `<Videoname>-thumb.jpg` neben dem Video.
+* **Beschreibung:** Die Beschreibung der Mediathek (ZDF) hat Vorrang. Die TMDB-Beschreibung wird nur eingetragen, wenn die Mediathek keine liefert.
+* **Staffel/Folge** in Dateiname und `.nfo` bleiben unverändert.
+* Senden an einem Tag mehrere Folgen, entscheidet der Titel. Ist auch der nicht eindeutig, wird lieber nichts übernommen als etwas Falsches.
+* TMDB trägt neue Folgen oft erst Tage nach der Ausstrahlung ein. Wurde eine Folge vorher geladen, bleibt sie zunächst ohne Bild. Das Skript unten holt das nach.
+
+**Einrichtung:**
+
+1. *Einstellungen → Netzwerk:* **TMDB-API-Schlüssel** eintragen.
+2. Im Abo: *Metadaten → NFO Dateien erstellen* aktivieren und bei **TMDB-Serie** die ID oder den Link der Serie eintragen (z. B. `https://www.themoviedb.org/tv/12345-…`).
+3. In Jellyfin: *Dashboard → Bibliotheken → (Serien-Bibliothek) → Verwalten*:
+   * Bei **Episoden-Metadaten-Downloader** „TheMovieDb“ **abwählen**.
+   * Bei **Episoden-Bildabrufer** „TheMovieDb“ **abwählen**.
+   * Bei **Serie** TMDB aktiviert lassen (Poster, Serienbeschreibung).
+
+   Hinweis: Diese Einstellung gilt für die ganze Bibliothek. Sollen andere Serien weiter Episodendaten aus TMDB bekommen, *Bares für Rares* in eine eigene Bibliothek legen.
+
+**Bereits vorhandene Folgen** ergänzt das Skript `Tools/tmdb_backfill.py` (Python 3.9+, ohne zusätzliche Pakete). Es trägt fehlende Sendedaten, leere Beschreibungen und fehlende Bilder nach:
+
+```bash
+export TMDB_API_KEY="dein-schlüssel"
+```
+
+```bash
+python3 Tools/tmdb_backfill.py "/pfad/zu/Bares für Rares" --series 12345 --dry-run
+```
+
+Ohne `--dry-run` werden die Dateien geschrieben. Mit `--overwrite-plot` wird auch eine vorhandene Beschreibung durch die von TMDB ersetzt. Danach in Jellyfin die Serie mit *Metadaten aktualisieren → Nach fehlenden Metadaten suchen* neu einlesen.
+
 ### 📥 Downloads
 (Tab: *Downloads*)
 
@@ -248,4 +283,4 @@ Zeigt die Server-Logs an, gefiltert auf Plugin-Einträge.
 
 ---
 ## Letze Anpassung der Readme
-* Plugin: v0.0.0.43 (Fork)
+* Plugin: v0.0.0.47 (Fork)

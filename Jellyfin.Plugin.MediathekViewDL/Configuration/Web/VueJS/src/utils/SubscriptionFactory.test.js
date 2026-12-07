@@ -191,6 +191,17 @@ describe('SubscriptionFactory', () => {
             expect(subscription.Metadata.AppendTimeToTitle).toBe(true)
         })
 
+        it('ShouldNotTakeTmdbSeriesIdFromDefaults', () => {
+            // Arrange
+            const defaults = { MetadataSettings: { TmdbSeriesId: '12345' } }
+
+            // Act
+            const subscription = SubscriptionFactory.createDefault(defaults)
+
+            // Assert
+            expect(subscription.Metadata.TmdbSeriesId).toBe('')
+        })
+
         it('ShouldUseAccessibilitySettingsFlags_WhenProvided', () => {
             // Arrange
             const defaults = {
