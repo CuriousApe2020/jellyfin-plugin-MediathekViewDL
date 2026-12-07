@@ -63,12 +63,4 @@ public record MetadataSettings
     /// Gets a value indicating whether to keep the original title without any automatic cleanup (e.g. removing features, date/time or language info).
     /// </summary>
     public bool KeepOriginalTitle { get; init; }
-
-    /// <summary>
-    /// Gets the TMDB series id (or a TMDB link to the series) to complete episode NFOs from.
-    /// Episodes are matched by broadcast date, so the library's own season numbering (e.g. calendar
-    /// year = season) can differ from TMDB's. Only the episode image and - where the Mediathek has
-    /// none - the description are taken; season/episode numbers stay as they are. Empty = off.
-    /// </summary>
-    public string? TmdbSeriesId { get; init; }
 }

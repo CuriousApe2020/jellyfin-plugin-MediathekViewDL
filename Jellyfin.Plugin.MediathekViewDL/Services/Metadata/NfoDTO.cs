@@ -72,10 +72,4 @@ public class NfoDTO
     /// Only used for movies. Currently unused.
     /// </summary>
     public string Set { get; set; } = string.Empty;
-
-    /// <summary>
-    /// Gets or sets the TMDB series id (or link) to complete this episode from by broadcast date.
-    /// Not written to the NFO itself. Empty = no TMDB lookup.
-    /// </summary>
-    public string? TmdbSeriesId { get; set; }
 }

@@ -22,7 +22,6 @@ using MediathekView.Api;
 using MediathekView.Api.External;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
-using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
 
 namespace Jellyfin.Plugin.MediathekViewDL
@@ -122,15 +121,6 @@ namespace Jellyfin.Plugin.MediathekViewDL
             serviceCollection.AddSingleton<IDownloadQueueManager, DownloadQueueManager>();
             serviceCollection.AddSingleton<IUrlValidationService, UrlValidationService>();
             serviceCollection.AddTransient<INfoService, NfoService>();
-
-            // TMDB: episode images and descriptions, matched by broadcast date. Singleton so its
-            // season cache is shared by all downloads of a run.
-            serviceCollection.AddHttpClient(TmdbEpisodeLookup.HttpClientName);
-            serviceCollection.AddSingleton<ITmdbEpisodeLookup>(sp => new TmdbEpisodeLookup(
-                sp.GetRequiredService<IHttpClientFactory>(),
-                sp.GetRequiredService<ILogger<TmdbEpisodeLookup>>(),
-                TimeProvider.System));
-            serviceCollection.AddTransient<IEpisodeMetadataEnricher, EpisodeMetadataEnricher>();
         }
     }
 }

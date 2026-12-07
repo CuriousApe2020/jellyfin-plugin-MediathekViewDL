@@ -18,11 +18,5 @@ artifacts:
 - "MediathekView.Api.CuriousApe2020Fork.dll"
 
 changelog: >
-  Neu: TMDB-Episodenbilder und -Beschreibungen nach Sendedatum. Im Abo
-  (Metadaten) eine TMDB-Serie eintragen, in den Einstellungen (Netzwerk)
-  einen TMDB-API-Schluessel. Neue Folgen bekommen dann das TMDB-Bild als
-  "-thumb.jpg" und - nur wenn die Mediathek keine liefert - die
-  TMDB-Beschreibung. Zugeordnet wird ueber das Sendedatum, nicht ueber
-  Staffel/Folge; die eigene Zaehlung (z.B. Staffel = Jahr wie bei "Bares
-  fuer Rares") bleibt unveraendert. NFOs enthalten jetzt das Sendedatum
-  (<aired>). Fuer bereits vorhandene Folgen: Tools/tmdb_backfill.py.
+  NFO-Dateien von Episoden enthalten jetzt das Sendedatum (<aired>, deutscher
+  Kalendertag). Jellyfin uebernimmt es als Erstausstrahlung.

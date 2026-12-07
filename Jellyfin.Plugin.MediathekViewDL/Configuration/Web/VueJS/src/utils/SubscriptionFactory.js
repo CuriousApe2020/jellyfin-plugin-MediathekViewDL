@@ -48,9 +48,7 @@ export const SubscriptionFactory = {
       CreateNfo: defaults.MetadataSettings?.CreateNfo || false,
       AppendDateToTitle: defaults.MetadataSettings?.AppendDateToTitle || false,
       KeepOriginalTitle: defaults.MetadataSettings?.KeepOriginalTitle || false,
-      AppendTimeToTitle: defaults.MetadataSettings?.AppendTimeToTitle || false,
-      // Per series, so never taken from the defaults.
-      TmdbSeriesId: ''
+      AppendTimeToTitle: defaults.MetadataSettings?.AppendTimeToTitle || false
     },
     Accessibility: {
       AllowAudioDescription: defaults.AccessibilitySettings?.AllowAudioDescription || false,

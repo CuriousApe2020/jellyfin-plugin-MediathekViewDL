@@ -970,9 +970,8 @@ public class SubscriptionProcessor : ISubscriptionProcessor
                 FilePath = paths.NfoFilePath,
                 Studio = item.Channel,
                 RunTime = item.Duration,
-                AirDate = item.Timestamp.UtcDateTime,
-                Set = string.Empty,
-                TmdbSeriesId = subscription.Metadata.TmdbSeriesId
+                AirDate = item.Timestamp.DateTime,
+                Set = string.Empty
             };
         }
 

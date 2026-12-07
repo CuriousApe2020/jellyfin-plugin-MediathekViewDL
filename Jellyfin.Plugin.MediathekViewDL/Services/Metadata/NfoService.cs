@@ -82,7 +82,7 @@ public class NfoService : INfoService
             // the date the season/episode numbers were derived from.
             if (item is { AirDate: not null, IsEpisode: true })
             {
-                var aired = EpisodeMetadataEnricher.ToGermanDate(item.AirDate.Value);
+                var aired = EpisodeAirDate.ToGermanDate(item.AirDate.Value);
                 root.Add(new XElement("aired", aired.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture)));
             }
 
