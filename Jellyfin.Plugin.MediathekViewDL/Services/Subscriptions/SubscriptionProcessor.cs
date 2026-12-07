@@ -287,6 +287,10 @@ public class SubscriptionProcessor : ISubscriptionProcessor
             {
                 tempVideoInfo.Title = item.Title;
             }
+            else if (tempVideoInfo != null)
+            {
+                tempVideoInfo.Title = TitleCleanup.RemoveParts(tempVideoInfo.Title, subscription.Metadata.TitleRemovals);
+            }
 
             // MediathekView drops the season from arte's series titles ("... - (1/8)" for every
             // season); arte's page URL still has it ("...-staffel-3-1-8/"). Without it all seasons of

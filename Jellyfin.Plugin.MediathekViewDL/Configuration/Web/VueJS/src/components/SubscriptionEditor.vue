@@ -112,6 +112,7 @@ watch(() => props.subscription, (newVal) => {
         copy.Download.AdditionalSubtitleLanguages = copy.Download.AdditionalSubtitleLanguages ?? ''
         copy.Metadata.UndefinedOriginalVersionHandling = toEnumValue(copy.Metadata.UndefinedOriginalVersionHandling, UNDEFINED_OV_HANDLING, 1)
         copy.Metadata.BackfillAudioLanguages = copy.Metadata.BackfillAudioLanguages ?? true
+        copy.Metadata.TitleRemovals = copy.Metadata.TitleRemovals ?? ''
         copy.Accessibility.DownloadClearSpeech = copy.Accessibility.DownloadClearSpeech ?? false
         copy.Accessibility.DownloadHearingImpairedSubtitles = copy.Accessibility.DownloadHearingImpairedSubtitles ?? true
         // Normalize quality settings for subscriptions created before the new options existed
@@ -580,6 +581,11 @@ function updateDate(target, field, value) {
                             <input v-model="editedSub.Metadata.KeepOriginalTitle" type="checkbox"> Originaltitel beibehalten
                         </label>
                         <p class="field-desc">Behält den Originaltitel bei und entfernt keine Informationen wie (AD), Gebärdensprache oder Episodennummern aus dem Titel.</p>
+                    </div>
+                    <div v-if="!editedSub.Metadata.KeepOriginalTitle" class="field">
+                        <label class="field-label">Aus dem Titel entfernen</label>
+                        <textarea v-model="editedSub.Metadata.TitleRemovals" class="field-input" rows="3" placeholder="z.B. Die Trödel-Show mit Horst Lichter"></textarea>
+                        <p class="field-desc">Ein Eintrag pro Zeile. Der Text wird samt Trennzeichen (" - ", " | ", ": ") aus jedem Titel dieses Abos entfernt, Groß-/Kleinschreibung egal. Gilt für Dateiname und NFO neuer Downloads.</p>
                     </div>
                 </div>
 

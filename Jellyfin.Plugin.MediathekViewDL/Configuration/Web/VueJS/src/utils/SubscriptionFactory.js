@@ -48,7 +48,9 @@ export const SubscriptionFactory = {
       CreateNfo: defaults.MetadataSettings?.CreateNfo || false,
       AppendDateToTitle: defaults.MetadataSettings?.AppendDateToTitle || false,
       KeepOriginalTitle: defaults.MetadataSettings?.KeepOriginalTitle || false,
-      AppendTimeToTitle: defaults.MetadataSettings?.AppendTimeToTitle || false
+      AppendTimeToTitle: defaults.MetadataSettings?.AppendTimeToTitle || false,
+      // Per series, so never taken from the defaults.
+      TitleRemovals: ''
     },
     Accessibility: {
       AllowAudioDescription: defaults.AccessibilitySettings?.AllowAudioDescription || false,

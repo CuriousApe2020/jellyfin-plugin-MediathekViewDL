@@ -18,6 +18,9 @@ artifacts:
 - "MediathekView.Api.CuriousApe2020Fork.dll"
 
 changelog: >
+  Neu im Abo (Metadaten): "Aus dem Titel entfernen" - feste Textteile wie
+  " - Die Trödel-Show mit Horst Lichter" werden aus Dateiname und NFO-Titel
+  neuer Folgen entfernt.
   NFO-Dateien von Episoden enthalten jetzt das Sendedatum (<aired>, deutscher
   Kalendertag). Jellyfin uebernimmt es als Erstausstrahlung.
 
