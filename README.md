@@ -187,6 +187,9 @@ Das Herzstück des Plugins. Hier definieren Sie, was regelmäßig gesucht wird.
 | **Bevorzugte Reihenfolge** | Legt fest, welche Auflösung bevorzugt wird: *Höchste zuerst* (Standard) oder *Niedrigste zuerst* (spart Speicherplatz). |
 | **Min. / Max. Auflösung** | Legt den zulässigen Auflösungsbereich fest (2160p/4K bis 144p). Streams außerhalb des Bereichs werden übersprungen. Für jeden Stream wird die reale Auflösung per ffmpeg ermittelt (verlangsamt den Scan leicht; prüft automatisch, ob die URL noch gültig ist). |
 | ↳ **Streng** | Überspringt Streams, deren Auflösung nicht ermittelt werden konnte. Andernfalls wird eine Schätzung anhand der Ziel-Qualität (1080p/720p/480p) verwendet. (Nur aktiv wenn Min. oder Max. Auflösung gesetzt). |
+| **Vorschaubild des Senders speichern** | Speichert das Vorschaubild der Sendung von ihrer Mediathek-Seite (ZDF, ARD, arte, 3sat …) als `<Videoname>-thumb.jpg` neben dem Video; Jellyfin zeigt es als Episodenbild. Gelesen wird, was die Seite für Link-Vorschauen angibt (`og:image`, ersatzweise `twitter:image` oder JSON-LD). Liegt schon ein `-thumb`-Bild neben dem Video, bleibt es unverändert. Der Standardwert unter *Abo-Standardwerte* gilt auch für manuelle Downloads. Tipp: damit Jellyfin das Bild nicht durch ein anderes ersetzt, in der Bibliothek bei *Episoden-Bildabrufer* Online-Quellen wie „TheMovieDb“ abwählen. |
+| **Episodennummer dreistellig** | Dateinamen mit `S2026E005` statt `S2026E05`, für Sendungen mit mehr als 99 Folgen pro Staffel. |
+| **Sonderzeichen im Dateinamen behalten** | Behält `?`, `"`, `:` usw. aus dem Titel im Dateinamen, statt sie durch `_` zu ersetzen; ersetzt werden nur noch `/`, `\` und Steuerzeichen. Nur für Bibliotheken auf Linux-Dateisystemen – unter Windows und auf Windows-/SMB-Freigaben sind solche Namen ungültig. |
 | **Aus dem Titel entfernen** | Feste Textteile, die in jedem Titel einer Sendung stehen, z.B. „Die Trödel-Show mit Horst Lichter“ bei *Bares für Rares*. Ein Eintrag pro Zeile; der Text wird samt Trennzeichen (` - `, ` \| `, `: `) entfernt. Gilt für Dateiname und NFO neuer Downloads; bereits geladene Folgen werden deshalb nicht erneut geladen. |
 | **Datum/Uhrzeit im Titel** | Hängt das Datum oder die Uhrzeit an den Titel an (ideal für News/Daily). |
 | **Abo prüfen (Dry Run)** | Testet die Sucheinstellungen, ohne Dateien herunterzuladen. |
@@ -249,4 +252,4 @@ Zeigt die Server-Logs an, gefiltert auf Plugin-Einträge.
 
 ---
 ## Letze Anpassung der Readme
-* Plugin: v0.0.0.47 (Fork)
+* Plugin: v0.0.0.48 (Fork)

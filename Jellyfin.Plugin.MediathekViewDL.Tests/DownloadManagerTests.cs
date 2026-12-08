@@ -23,6 +23,7 @@ public class DownloadManagerTests
     private readonly Mock<IFileDownloader> _fileDownloaderMock;
     private readonly Mock<IUrlValidationService> _validationServiceMock;
     private readonly Mock<IHlsLiveStreamDetector> _liveStreamDetectorMock;
+    private readonly Mock<IThumbnailService> _thumbnailServiceMock;
     private readonly DownloadManager _downloadManager;
 
     public DownloadManagerTests()
@@ -32,6 +33,7 @@ public class DownloadManagerTests
         _fileDownloaderMock = new Mock<IFileDownloader>();
         _validationServiceMock = new Mock<IUrlValidationService>();
         _liveStreamDetectorMock = new Mock<IHlsLiveStreamDetector>();
+        _thumbnailServiceMock = new Mock<IThumbnailService>();
 
         var handler = _fileDownloaderMock.As<IDownloadHandler>();
         handler.Setup(h => h.CanHandle(It.IsAny<DownloadType>())).Returns(true);
@@ -47,7 +49,8 @@ public class DownloadManagerTests
             _nfoServiceMock.Object,
             new[] { handler.Object },
             _validationServiceMock.Object,
-            _liveStreamDetectorMock.Object);
+            _liveStreamDetectorMock.Object,
+            _thumbnailServiceMock.Object);
     }
 
     private static DownloadJob CreateJob(string sourceUrl, string destPath, DownloadType type = DownloadType.SubtitleDownload, IReadOnlyList<string>? fallbackSourceUrls = null)
@@ -183,6 +186,73 @@ public class DownloadManagerTests
         // Assert: the job as a whole failed, but the video landed - so its NFO must still be written.
         Assert.False(result.Success);
         _nfoServiceMock.Verify(n => n.CreateNfo(It.IsAny<NfoDTO>()), Times.Once());
+    }
+
+    [Fact]
+    public async Task ExecuteJobAsync_ShouldSaveThumbnail_WhenTheVideoLanded()
+    {
+        // Arrange
+        var videoPath = Path.Combine(Path.GetTempPath(), $"video_{Guid.NewGuid():N}.mp4");
+        var job = CreateJob("https://zdf.de/video.mp4", videoPath, DownloadType.FFmpegDownload);
+        job.Thumbnail = new ThumbnailRequest("https://www.zdf.de/video/folge-1", videoPath);
+        _validationServiceMock
+            .Setup(s => s.ValidateUrlAsync(It.IsAny<string>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(true);
+
+        // Act
+        await _downloadManager.ExecuteJobAsync(job, Mock.Of<IProgress<double>>(), CancellationToken.None);
+
+        // Assert
+        _thumbnailServiceMock.Verify(t => t.SaveThumbnailAsync(job.Thumbnail, It.IsAny<CancellationToken>()), Times.Once());
+    }
+
+    [Fact]
+    public async Task ExecuteJobAsync_ShouldSaveThumbnailBeforeWritingNfo()
+    {
+        // Arrange: the NFO must be the last file a job writes.
+        var videoPath = Path.Combine(Path.GetTempPath(), $"video_{Guid.NewGuid():N}.mp4");
+        var nfoPath = Path.Combine(Path.GetTempPath(), $"nfo_{Guid.NewGuid():N}.nfo");
+        var job = CreateJob("https://zdf.de/video.mp4", videoPath, DownloadType.FFmpegDownload);
+        job.Thumbnail = new ThumbnailRequest("https://www.zdf.de/video/folge-1", videoPath);
+        job.NfoMetadata = new NfoDTO { FilePath = nfoPath };
+        var calls = new List<string>();
+        _validationServiceMock
+            .Setup(s => s.ValidateUrlAsync(It.IsAny<string>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(true);
+        _thumbnailServiceMock
+            .Setup(t => t.SaveThumbnailAsync(job.Thumbnail, It.IsAny<CancellationToken>()))
+            .Callback(() => calls.Add("thumb"))
+            .ReturnsAsync(true);
+        _nfoServiceMock
+            .Setup(n => n.CreateNfo(job.NfoMetadata))
+            .Callback(() => calls.Add("nfo"));
+
+        // Act
+        await _downloadManager.ExecuteJobAsync(job, Mock.Of<IProgress<double>>(), CancellationToken.None);
+
+        // Assert
+        Assert.Equal(new[] { "thumb", "nfo" }, calls);
+    }
+
+    [Fact]
+    public async Task ExecuteJobAsync_ShouldNotSaveThumbnail_WhenTheVideoFailed()
+    {
+        // Arrange
+        var videoPath = Path.Combine(Path.GetTempPath(), $"video_{Guid.NewGuid():N}.mp4");
+        var job = CreateJob("https://zdf.de/video.mp4", videoPath, DownloadType.FFmpegDownload);
+        job.Thumbnail = new ThumbnailRequest("https://www.zdf.de/video/folge-1", videoPath);
+        _validationServiceMock
+            .Setup(s => s.ValidateUrlAsync(It.IsAny<string>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(true);
+        _fileDownloaderMock.As<IDownloadHandler>()
+            .Setup(h => h.ExecuteAsync(It.IsAny<DownloadItem>(), It.IsAny<DownloadJob>(), It.IsAny<IProgress<double>>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(false);
+
+        // Act
+        await _downloadManager.ExecuteJobAsync(job, Mock.Of<IProgress<double>>(), CancellationToken.None);
+
+        // Assert
+        _thumbnailServiceMock.Verify(t => t.SaveThumbnailAsync(It.IsAny<ThumbnailRequest>(), It.IsAny<CancellationToken>()), Times.Never());
     }
 
     [Fact]

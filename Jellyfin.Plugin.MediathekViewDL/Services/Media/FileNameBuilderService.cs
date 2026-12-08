@@ -22,6 +22,14 @@ public class FileNameBuilderService : IFileNameBuilderService
     // Invalid characters for file names on most file systems
     private readonly char[] _invalidFileNameChars = Path.GetInvalidFileNameChars().Concat(new char[] { '<', '>', ':', '"', '/', '\\', '|', '?', '*' }).ToArray();
 
+    // Only what the server's own file system forbids, plus "\\" (a path separator for every Windows
+    // client) and control characters - for subscriptions that keep the title's real characters.
+    private static readonly char[] _systemInvalidFileNameChars = Path.GetInvalidFileNameChars()
+        .Concat(new[] { '/', '\\' })
+        .Concat(Enumerable.Range(0, 32).Select(c => (char)c))
+        .Distinct()
+        .ToArray();
+
     private readonly char[] _invalidFolderNameChars = Path.GetInvalidPathChars().Concat(new char[] { '<', '>', ':', '"', '/', '\\', '|', '?', '*' }).ToArray();
 
     /// <summary>
@@ -65,7 +73,12 @@ public class FileNameBuilderService : IFileNameBuilderService
     /// <inheritdoc />
     public string SanitizeFileName(string fileName)
     {
-        var sanitized = string.Join("_", fileName.Split(_invalidFileNameChars));
+        return SanitizeFileName(fileName, _invalidFileNameChars);
+    }
+
+    private static string SanitizeFileName(string fileName, char[] invalidChars)
+    {
+        var sanitized = string.Join("_", fileName.Split(invalidChars));
 
         // "." and ".." are valid characters but name the current and the parent directory: combined
         // with a download path they would leave it.
@@ -139,6 +152,7 @@ public class FileNameBuilderService : IFileNameBuilderService
         string fileNamePart = videoInfo switch
         {
             _ when subscription.Metadata.KeepOriginalTitle => string.Empty,
+            { IsShow: true, HasSeasonEpisodeNumbering: true } when subscription.Metadata.ThreeDigitEpisodeNumbers => $"S{videoInfo.SeasonNumber!.Value:D2}E{videoInfo.EpisodeNumber!.Value:D3}",
             { IsShow: true, HasSeasonEpisodeNumbering: true } => $"S{videoInfo.SeasonNumber!.Value:D2}E{videoInfo.EpisodeNumber!.Value:D2}",
             { IsShow: true, HasAbsoluteNumbering: true } => $"{videoInfo.AbsoluteEpisodeNumber!.Value:D3}",
             _ => string.Empty
@@ -189,8 +203,7 @@ public class FileNameBuilderService : IFileNameBuilderService
                 break;
         }
 
-        string sanitizedTitle = SanitizeFileName(fileNamePart);
-        return sanitizedTitle;
+        return SanitizeFileName(fileNamePart, subscription.Metadata.KeepSpecialCharacters ? _systemInvalidFileNameChars : _invalidFileNameChars);
     }
 
     /// <summary>

@@ -113,6 +113,9 @@ watch(() => props.subscription, (newVal) => {
         copy.Metadata.UndefinedOriginalVersionHandling = toEnumValue(copy.Metadata.UndefinedOriginalVersionHandling, UNDEFINED_OV_HANDLING, 1)
         copy.Metadata.BackfillAudioLanguages = copy.Metadata.BackfillAudioLanguages ?? true
         copy.Metadata.TitleRemovals = copy.Metadata.TitleRemovals ?? ''
+        copy.Metadata.SaveThumbnail = copy.Metadata.SaveThumbnail ?? false
+        copy.Metadata.ThreeDigitEpisodeNumbers = copy.Metadata.ThreeDigitEpisodeNumbers ?? false
+        copy.Metadata.KeepSpecialCharacters = copy.Metadata.KeepSpecialCharacters ?? false
         copy.Accessibility.DownloadClearSpeech = copy.Accessibility.DownloadClearSpeech ?? false
         copy.Accessibility.DownloadHearingImpairedSubtitles = copy.Accessibility.DownloadHearingImpairedSubtitles ?? true
         // Normalize quality settings for subscriptions created before the new options existed
@@ -564,6 +567,12 @@ function updateDate(target, field, value) {
                     </div>
                     <div class="checkbox-field">
                         <label>
+                            <input v-model="editedSub.Metadata.SaveThumbnail" type="checkbox"> Vorschaubild des Senders speichern
+                        </label>
+                        <p class="field-desc">Speichert das Vorschaubild der Sendung von der Mediathek-Seite (ZDF, ARD, arte, 3sat …) als <code>-thumb.jpg</code> neben dem Video. Jellyfin zeigt es als Episodenbild.</p>
+                    </div>
+                    <div class="checkbox-field">
+                        <label>
                             <input v-model="editedSub.Metadata.AppendDateToTitle" type="checkbox"> Datum an Titel anhängen
                         </label>
                         <p class="field-desc">Hängt das Sendedatum an den Titel an (z.B. "Titel - 2026-01-01") und erzwingt die Erkennung als Serie. Nützlich für Sendungen wie "Tagesschau in 100 Sekunden", die kein Release-Datum im Titel haben.</p>
@@ -581,6 +590,18 @@ function updateDate(target, field, value) {
                             <input v-model="editedSub.Metadata.KeepOriginalTitle" type="checkbox"> Originaltitel beibehalten
                         </label>
                         <p class="field-desc">Behält den Originaltitel bei und entfernt keine Informationen wie (AD), Gebärdensprache oder Episodennummern aus dem Titel.</p>
+                    </div>
+                    <div class="checkbox-field">
+                        <label>
+                            <input v-model="editedSub.Metadata.ThreeDigitEpisodeNumbers" type="checkbox"> Episodennummer dreistellig
+                        </label>
+                        <p class="field-desc">Dateinamen mit <code>S2026E005</code> statt <code>S2026E05</code> – für Sendungen mit mehr als 99 Folgen pro Staffel.</p>
+                    </div>
+                    <div class="checkbox-field">
+                        <label>
+                            <input v-model="editedSub.Metadata.KeepSpecialCharacters" type="checkbox"> Sonderzeichen im Dateinamen behalten
+                        </label>
+                        <p class="field-desc">Behält Zeichen wie <code>?</code>, <code>"</code> und <code>:</code> aus dem Titel im Dateinamen, statt sie durch <code>_</code> zu ersetzen. Nur für Bibliotheken auf Linux-Dateisystemen: unter Windows und auf Windows-/SMB-Freigaben sind solche Namen ungültig.</p>
                     </div>
                     <div v-if="!editedSub.Metadata.KeepOriginalTitle" class="field">
                         <label class="field-label">Aus dem Titel entfernen</label>
