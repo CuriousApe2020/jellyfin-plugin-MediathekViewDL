@@ -247,17 +247,21 @@ public class DownloadManager : IDownloadManager
         // add a second failure for the same cause. Nothing is lost - the next run finds the video
         // through the File.Exists shortcut above, counts it as landed, and writes the NFO then.
         var mediaLanded = itemResults.Any(r => r.Success && r.JobType != DownloadType.SubtitleDownload);
-        if (mediaLanded && !notWritable && job.NfoMetadata is not null && !File.Exists(job.NfoMetadata.FilePath))
-        {
-            _nfoService.CreateNfo(job.NfoMetadata);
-        }
 
-        // Like the NFO, the preview image belongs to the media that landed; a failed sidecar does
-        // not suppress it. Skipped on cancellation (it is a network request) - the next run finds
-        // the video already present and does not come back here, so the image is simply missing.
+        // The preview image comes before the NFO, so the NFO is the last file a job writes: tools
+        // that pick up finished downloads (e.g. a script moving them into a library) can take
+        // "video + NFO present" as "this job is done".
+        // Like the NFO, it belongs to the media that landed; a failed sidecar does not suppress it.
+        // Skipped on cancellation (it is a network request) - the next run finds the video already
+        // present and does not come back here, so the image is simply missing.
         if (mediaLanded && !notWritable && !cancelled && job.Thumbnail is not null)
         {
             await _thumbnailService.SaveThumbnailAsync(job.Thumbnail, cancellationToken).ConfigureAwait(false);
+        }
+
+        if (mediaLanded && !notWritable && job.NfoMetadata is not null && !File.Exists(job.NfoMetadata.FilePath))
+        {
+            _nfoService.CreateNfo(job.NfoMetadata);
         }
 
         // Surfaced only after the NFO step above: a job cancelled midway can still have a complete

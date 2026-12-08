@@ -170,7 +170,7 @@ public class ThumbnailServiceTests : IDisposable
         var thumb = Path.Combine(_directory, "S2026E221 - Folge-thumb.jpg");
         Assert.True(stored);
         Assert.Equal("JPEG", await File.ReadAllTextAsync(thumb));
-        Assert.False(File.Exists(thumb + ".part"));
+        Assert.False(File.Exists(thumb + ".mvdl-tmp"));
     }
 
     [Fact]

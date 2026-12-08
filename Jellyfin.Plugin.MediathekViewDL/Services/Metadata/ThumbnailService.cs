@@ -339,7 +339,7 @@ public partial class ThumbnailService : IThumbnailService
         }
 
         var target = Path.ChangeExtension(videoPath, null) + "-thumb" + extension;
-        var temp = target + ".part";
+        var temp = target + ".mvdl-tmp"; // the plugin's usual marker for unfinished files
         try
         {
             var source = await response.Content.ReadAsStreamAsync(cancellationToken).ConfigureAwait(false);

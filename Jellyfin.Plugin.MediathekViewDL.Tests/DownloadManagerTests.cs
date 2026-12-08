@@ -207,6 +207,34 @@ public class DownloadManagerTests
     }
 
     [Fact]
+    public async Task ExecuteJobAsync_ShouldSaveThumbnailBeforeWritingNfo()
+    {
+        // Arrange: the NFO must be the last file a job writes.
+        var videoPath = Path.Combine(Path.GetTempPath(), $"video_{Guid.NewGuid():N}.mp4");
+        var nfoPath = Path.Combine(Path.GetTempPath(), $"nfo_{Guid.NewGuid():N}.nfo");
+        var job = CreateJob("https://zdf.de/video.mp4", videoPath, DownloadType.FFmpegDownload);
+        job.Thumbnail = new ThumbnailRequest("https://www.zdf.de/video/folge-1", videoPath);
+        job.NfoMetadata = new NfoDTO { FilePath = nfoPath };
+        var calls = new List<string>();
+        _validationServiceMock
+            .Setup(s => s.ValidateUrlAsync(It.IsAny<string>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(true);
+        _thumbnailServiceMock
+            .Setup(t => t.SaveThumbnailAsync(job.Thumbnail, It.IsAny<CancellationToken>()))
+            .Callback(() => calls.Add("thumb"))
+            .ReturnsAsync(true);
+        _nfoServiceMock
+            .Setup(n => n.CreateNfo(job.NfoMetadata))
+            .Callback(() => calls.Add("nfo"));
+
+        // Act
+        await _downloadManager.ExecuteJobAsync(job, Mock.Of<IProgress<double>>(), CancellationToken.None);
+
+        // Assert
+        Assert.Equal(new[] { "thumb", "nfo" }, calls);
+    }
+
+    [Fact]
     public async Task ExecuteJobAsync_ShouldNotSaveThumbnail_WhenTheVideoFailed()
     {
         // Arrange
