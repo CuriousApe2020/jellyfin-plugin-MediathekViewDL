@@ -158,7 +158,9 @@ public class FileNameBuilderService : IFileNameBuilderService
             _ => string.Empty
         };
 
-        fileNamePart = string.IsNullOrWhiteSpace(fileNamePart) ? videoInfo.Title : $"{fileNamePart} - {videoInfo.Title}";
+        // The suffix belongs to the file name only; the NFO keeps the bare title.
+        var title = videoInfo.Title + (subscription.Metadata.FileNameSuffix ?? string.Empty).TrimEnd();
+        fileNamePart = string.IsNullOrWhiteSpace(fileNamePart) ? title : $"{fileNamePart} - {title}";
 
         if (targetType != FileType.Subtitle)
         {
@@ -203,7 +205,11 @@ public class FileNameBuilderService : IFileNameBuilderService
                 break;
         }
 
-        return SanitizeFileName(fileNamePart, subscription.Metadata.KeepSpecialCharacters ? _systemInvalidFileNameChars : _invalidFileNameChars);
+        // Keeping the title's real characters, "/" (which would name a directory) becomes "-": it
+        // joins two things far more often than anything else ("1/2", "Gold/Silber").
+        return subscription.Metadata.KeepSpecialCharacters
+            ? SanitizeFileName(fileNamePart.Replace('/', '-'), _systemInvalidFileNameChars)
+            : SanitizeFileName(fileNamePart, _invalidFileNameChars);
     }
 
     /// <summary>

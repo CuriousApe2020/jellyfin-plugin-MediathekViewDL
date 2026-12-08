@@ -91,4 +91,12 @@ public record MetadataSettings
     /// Windows and on SMB shares opened from Windows.
     /// </summary>
     public bool KeepSpecialCharacters { get; init; }
+
+    /// <summary>
+    /// Gets fixed text appended to the title in file names only, never in the NFO title - e.g.
+    /// " - Die Trödel-Show mit Horst Lichter" for a library whose file names carry it while the
+    /// episode titles do not. Usually paired with <see cref="TitleRemovals"/> removing the same text
+    /// from the broadcaster's title, so that every file ends the same way. Empty = nothing appended.
+    /// </summary>
+    public string? FileNameSuffix { get; init; }
 }

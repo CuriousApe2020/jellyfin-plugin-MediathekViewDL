@@ -116,6 +116,8 @@ watch(() => props.subscription, (newVal) => {
         copy.Metadata.SaveThumbnail = copy.Metadata.SaveThumbnail ?? false
         copy.Metadata.ThreeDigitEpisodeNumbers = copy.Metadata.ThreeDigitEpisodeNumbers ?? false
         copy.Metadata.KeepSpecialCharacters = copy.Metadata.KeepSpecialCharacters ?? false
+        copy.Metadata.FileNameSuffix = copy.Metadata.FileNameSuffix ?? ''
+        copy.Search.SkipWeekendBroadcasts = copy.Search.SkipWeekendBroadcasts ?? false
         copy.Accessibility.DownloadClearSpeech = copy.Accessibility.DownloadClearSpeech ?? false
         copy.Accessibility.DownloadHearingImpairedSubtitles = copy.Accessibility.DownloadHearingImpairedSubtitles ?? true
         // Normalize quality settings for subscriptions created before the new options existed
@@ -300,6 +302,12 @@ function updateDate(target, field, value) {
                             <label>Max. Dauer (Minuten)</label>
                             <input v-model="editedSub.Search.MaxDurationMinutes" type="number" class="field-input">
                         </div>
+                    </div>
+                    <div class="checkbox-field">
+                        <label>
+                            <input v-model="editedSub.Search.SkipWeekendBroadcasts" type="checkbox"> Sendungen am Wochenende überspringen
+                        </label>
+                        <p class="field-desc">Lädt nichts, was an einem Samstag oder Sonntag gesendet wurde – z.B. für tägliche Sendungen, deren Wochenend-Termine Wiederholungen sind. Achtung: auch Wochenend-Specials werden dann nicht geladen.</p>
                     </div>
 
                     <hr>
@@ -607,6 +615,11 @@ function updateDate(target, field, value) {
                         <label class="field-label">Aus dem Titel entfernen</label>
                         <textarea v-model="editedSub.Metadata.TitleRemovals" class="field-input" rows="3" placeholder="z.B. Die Trödel-Show mit Horst Lichter"></textarea>
                         <p class="field-desc">Ein Eintrag pro Zeile. Der Text wird samt Trennzeichen (" - ", " | ", ": ") aus jedem Titel dieses Abos entfernt, Groß-/Kleinschreibung egal. Gilt für Dateiname und NFO neuer Downloads.</p>
+                    </div>
+                    <div class="field">
+                        <label class="field-label">Zusatz am Dateinamen</label>
+                        <input v-model="editedSub.Metadata.FileNameSuffix" type="text" class="field-input" placeholder="z.B.  - Die Trödel-Show mit Horst Lichter">
+                        <p class="field-desc">Wird nur im Dateinamen an den Titel angehängt, nicht im Titel der NFO. Zusammen mit „Aus dem Titel entfernen“ enden so alle Dateinamen gleich, während der Episodentitel ohne den Zusatz bleibt. Leerzeichen und Trennzeichen am Anfang gehören zum Zusatz.</p>
                     </div>
                 </div>
 
