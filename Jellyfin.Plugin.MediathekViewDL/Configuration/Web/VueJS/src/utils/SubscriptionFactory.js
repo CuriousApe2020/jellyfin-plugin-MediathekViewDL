@@ -46,6 +46,7 @@ export const SubscriptionFactory = {
       UndefinedOriginalVersionHandling: defaults.MetadataSettings?.UndefinedOriginalVersionHandling ?? 1,
       BackfillAudioLanguages: defaults.MetadataSettings?.BackfillAudioLanguages ?? true,
       CreateNfo: defaults.MetadataSettings?.CreateNfo || false,
+      SaveThumbnail: defaults.MetadataSettings?.SaveThumbnail || false,
       AppendDateToTitle: defaults.MetadataSettings?.AppendDateToTitle || false,
       KeepOriginalTitle: defaults.MetadataSettings?.KeepOriginalTitle || false,
       AppendTimeToTitle: defaults.MetadataSettings?.AppendTimeToTitle || false,

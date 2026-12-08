@@ -959,6 +959,11 @@ public class SubscriptionProcessor : ISubscriptionProcessor
             await _subtitleJobBuilder.AddSubtitlesAsync(subscription, downloadJob, item, videoUrl, paths, tempVideoInfo.Language, cancellationToken).ConfigureAwait(false);
         }
 
+        if (subscription.Metadata.SaveThumbnail && !string.IsNullOrWhiteSpace(item.UrlWebsite))
+        {
+            downloadJob.Thumbnail = new ThumbnailRequest(item.UrlWebsite, paths.MainFilePath);
+        }
+
         if (subscription.Metadata.CreateNfo)
         {
             var topic = string.IsNullOrWhiteSpace(subscription.Name) ? item.Topic : subscription.Name;

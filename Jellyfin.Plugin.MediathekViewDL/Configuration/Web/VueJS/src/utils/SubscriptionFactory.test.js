@@ -176,6 +176,7 @@ describe('SubscriptionFactory', () => {
                 MetadataSettings: {
                     OriginalLanguage: 'deu',
                     CreateNfo: true,
+                    SaveThumbnail: true,
                     AppendDateToTitle: true,
                     KeepOriginalTitle: true,
                     AppendTimeToTitle: true
@@ -186,6 +187,7 @@ describe('SubscriptionFactory', () => {
             // Assert
             expect(subscription.Metadata.OriginalLanguage).toBe('deu')
             expect(subscription.Metadata.CreateNfo).toBe(true)
+            expect(subscription.Metadata.SaveThumbnail).toBe(true)
             expect(subscription.Metadata.AppendDateToTitle).toBe(true)
             expect(subscription.Metadata.KeepOriginalTitle).toBe(true)
             expect(subscription.Metadata.AppendTimeToTitle).toBe(true)

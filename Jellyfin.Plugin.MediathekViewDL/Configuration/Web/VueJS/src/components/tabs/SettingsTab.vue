@@ -96,6 +96,7 @@ const defOriginalLanguage = ref('')
 const defUndefinedOvHandling = ref(1)
 const defBackfillAudioLanguages = ref(true)
 const defCreateNfo = ref(false)
+const defSaveThumbnail = ref(false)
 const defAppendDateToTitle = ref(false)
 const defKeepOriginalTitle = ref(false)
 const defAppendTimeToTitle = ref(false)
@@ -253,6 +254,7 @@ async function loadConfig() {
     defUndefinedOvHandling.value = toEnumValue(defMeta.UndefinedOriginalVersionHandling, UNDEFINED_OV_HANDLING, 1)
     defBackfillAudioLanguages.value = defMeta.BackfillAudioLanguages ?? true
     defCreateNfo.value = defMeta.CreateNfo ?? false
+    defSaveThumbnail.value = defMeta.SaveThumbnail ?? false
     defAppendDateToTitle.value = defMeta.AppendDateToTitle ?? false
     defKeepOriginalTitle.value = defMeta.KeepOriginalTitle ?? false
     defAppendTimeToTitle.value = defMeta.AppendTimeToTitle ?? false
@@ -362,6 +364,7 @@ async function saveConfig() {
         UndefinedOriginalVersionHandling: defUndefinedOvHandling.value,
         BackfillAudioLanguages: defBackfillAudioLanguages.value,
         CreateNfo: defCreateNfo.value,
+        SaveThumbnail: defSaveThumbnail.value,
         AppendDateToTitle: defAppendDateToTitle.value,
         KeepOriginalTitle: defKeepOriginalTitle.value,
         AppendTimeToTitle: defAppendTimeToTitle.value
@@ -898,6 +901,10 @@ onMounted(() => {
           <div class="checkbox-field">
             <label><input v-model="defCreateNfo" type="checkbox"> NFO Dateien erstellen</label>
             <p class="field-desc">Erstellt eine .nfo Datei mit Metadaten (Beschreibung, Episodennummer) neben der Videodatei.</p>
+          </div>
+          <div class="checkbox-field">
+            <label><input v-model="defSaveThumbnail" type="checkbox"> Vorschaubild des Senders speichern</label>
+            <p class="field-desc">Speichert das Vorschaubild von der Mediathek-Seite als <code>-thumb.jpg</code> neben dem Video. Gilt auch für manuelle Downloads.</p>
           </div>
           <div class="checkbox-field">
             <label><input v-model="defAppendDateToTitle" type="checkbox"> Datum an Titel anhängen</label>

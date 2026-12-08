@@ -121,6 +121,10 @@ namespace Jellyfin.Plugin.MediathekViewDL
             serviceCollection.AddSingleton<IDownloadQueueManager, DownloadQueueManager>();
             serviceCollection.AddSingleton<IUrlValidationService, UrlValidationService>();
             serviceCollection.AddTransient<INfoService, NfoService>();
+
+            // Broadcaster preview images ("-thumb.jpg") read from the item's Mediathek page.
+            serviceCollection.AddHttpClient(ThumbnailService.HttpClientName);
+            serviceCollection.AddTransient<IThumbnailService, ThumbnailService>();
         }
     }
 }

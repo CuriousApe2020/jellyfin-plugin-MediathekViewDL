@@ -24,6 +24,7 @@ public class DownloadManager : IDownloadManager
     private readonly IEnumerable<IDownloadHandler> _downloadHandlers;
     private readonly IUrlValidationService _urlValidationService;
     private readonly IHlsLiveStreamDetector _liveStreamDetector;
+    private readonly IThumbnailService _thumbnailService;
 
     /// <summary>
     /// Initializes a new instance of the <see cref="DownloadManager"/> class.
@@ -33,18 +34,21 @@ public class DownloadManager : IDownloadManager
     /// <param name="downloadHandlers">The download handlers.</param>
     /// <param name="urlValidationService">The URL validation service.</param>
     /// <param name="liveStreamDetector">Tells HLS recordings apart from live streams.</param>
+    /// <param name="thumbnailService">Stores the broadcaster's preview image next to the video.</param>
     public DownloadManager(
         ILogger<DownloadManager> logger,
         INfoService nfoService,
         IEnumerable<IDownloadHandler> downloadHandlers,
         IUrlValidationService urlValidationService,
-        IHlsLiveStreamDetector liveStreamDetector)
+        IHlsLiveStreamDetector liveStreamDetector,
+        IThumbnailService thumbnailService)
     {
         _logger = logger;
         _nfoService = nfoService;
         _downloadHandlers = downloadHandlers;
         _urlValidationService = urlValidationService;
         _liveStreamDetector = liveStreamDetector;
+        _thumbnailService = thumbnailService;
     }
 
     /// <summary>
@@ -246,6 +250,14 @@ public class DownloadManager : IDownloadManager
         if (mediaLanded && !notWritable && job.NfoMetadata is not null && !File.Exists(job.NfoMetadata.FilePath))
         {
             _nfoService.CreateNfo(job.NfoMetadata);
+        }
+
+        // Like the NFO, the preview image belongs to the media that landed; a failed sidecar does
+        // not suppress it. Skipped on cancellation (it is a network request) - the next run finds
+        // the video already present and does not come back here, so the image is simply missing.
+        if (mediaLanded && !notWritable && !cancelled && job.Thumbnail is not null)
+        {
+            await _thumbnailService.SaveThumbnailAsync(job.Thumbnail, cancellationToken).ConfigureAwait(false);
         }
 
         // Surfaced only after the NFO step above: a job cancelled midway can still have a complete

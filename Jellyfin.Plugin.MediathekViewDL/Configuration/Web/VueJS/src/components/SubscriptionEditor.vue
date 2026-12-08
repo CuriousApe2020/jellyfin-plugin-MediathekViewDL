@@ -113,6 +113,7 @@ watch(() => props.subscription, (newVal) => {
         copy.Metadata.UndefinedOriginalVersionHandling = toEnumValue(copy.Metadata.UndefinedOriginalVersionHandling, UNDEFINED_OV_HANDLING, 1)
         copy.Metadata.BackfillAudioLanguages = copy.Metadata.BackfillAudioLanguages ?? true
         copy.Metadata.TitleRemovals = copy.Metadata.TitleRemovals ?? ''
+        copy.Metadata.SaveThumbnail = copy.Metadata.SaveThumbnail ?? false
         copy.Accessibility.DownloadClearSpeech = copy.Accessibility.DownloadClearSpeech ?? false
         copy.Accessibility.DownloadHearingImpairedSubtitles = copy.Accessibility.DownloadHearingImpairedSubtitles ?? true
         // Normalize quality settings for subscriptions created before the new options existed
@@ -561,6 +562,12 @@ function updateDate(target, field, value) {
                             <input v-model="editedSub.Metadata.CreateNfo" type="checkbox"> NFO Dateien erstellen
                         </label>
                         <p class="field-desc">Erstellt eine .nfo Datei mit Metadaten (Beschreibung, Episodennummer) neben der Videodatei.</p>
+                    </div>
+                    <div class="checkbox-field">
+                        <label>
+                            <input v-model="editedSub.Metadata.SaveThumbnail" type="checkbox"> Vorschaubild des Senders speichern
+                        </label>
+                        <p class="field-desc">Speichert das Vorschaubild der Sendung von der Mediathek-Seite (ZDF, ARD, arte, 3sat …) als <code>-thumb.jpg</code> neben dem Video. Jellyfin zeigt es als Episodenbild.</p>
                     </div>
                     <div class="checkbox-field">
                         <label>

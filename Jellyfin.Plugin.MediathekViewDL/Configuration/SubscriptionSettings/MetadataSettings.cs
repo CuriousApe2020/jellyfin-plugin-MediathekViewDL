@@ -70,4 +70,11 @@ public record MetadataSettings
     /// joining it to the rest of the title. Ignored when <see cref="KeepOriginalTitle"/> is set.
     /// </summary>
     public string? TitleRemovals { get; init; }
+
+    /// <summary>
+    /// Gets a value indicating whether to store the broadcaster's preview image of each item next to
+    /// its video as "&lt;video name&gt;-thumb.jpg", which Jellyfin shows as the episode image. Read
+    /// from the item's Mediathek page (ZDF, ARD, arte, 3sat, ...).
+    /// </summary>
+    public bool SaveThumbnail { get; init; }
 }
