@@ -63,4 +63,11 @@ public record MetadataSettings
     /// Gets a value indicating whether to keep the original title without any automatic cleanup (e.g. removing features, date/time or language info).
     /// </summary>
     public bool KeepOriginalTitle { get; init; }
+
+    /// <summary>
+    /// Gets fixed text to remove from every title of this subscription, one entry per line, e.g.
+    /// "Die Trödel-Show mit Horst Lichter". Removed case-insensitively together with the separator
+    /// joining it to the rest of the title. Ignored when <see cref="KeepOriginalTitle"/> is set.
+    /// </summary>
+    public string? TitleRemovals { get; init; }
 }

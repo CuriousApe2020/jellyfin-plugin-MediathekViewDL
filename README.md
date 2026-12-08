@@ -162,7 +162,7 @@ Das Herzstück des Plugins. Hier definieren Sie, was regelmäßig gesucht wird.
 | **Staffeln bei arte** | MediathekView liefert arte-Serien ohne Staffel im Titel ("... - (1/8)" für jede Staffel). Das Plugin liest Staffel und Folge dann aus arte's Seitenadresse (`...-staffel-3-1-8/`), damit jede Staffel ihre eigene Datei bekommt (`S03E01`). |
 | **Nur Serien herunterladen** | Lädt nur Inhalte, bei denen Staffel und Episode (SxxExx) erkannt wurden (`EnforceSeriesParsing`). |
 | **Absolute Nummerierung erlauben** | Erlaubt Episoden wie "Episode 5" statt "S01E05". (Nur aktiv wenn "Nur Serien" aktiv). |
-| **Metadaten (.nfo) erstellen** | Generiert NFO-Dateien mit Beschreibungen und Tags für Jellyfin/Kodi. |
+| **Metadaten (.nfo) erstellen** | Generiert NFO-Dateien mit Beschreibungen und Tags für Jellyfin/Kodi. Enthält auch das Sendedatum (`<aired>`). |
 | **Sprachfassungen** (Reiter *Download*) | Entscheidet, welche Sprachfassungen überhaupt gespeichert werden: *Alle Sprachen* (Standard) oder *Nur bestimmte Sprachen* mit einer Liste von ISO-Codes (`deu, eng`). Der Filter gilt auch für die Hauptspur - ist deren Sprache nicht dabei, wird die passende Fassung als Video geladen, und findet sich keine, wird die Sendung übersprungen. Ohne erkennbare Sprache gilt eine Hauptspur als Deutsch. |
 | ↳ **Fehlende Tonspuren finden** | Erkennt weitere Sprachfassungen am URL-Muster (ARD) und baut ihre Tonspur synchron ins Video ein (siehe [Sprachfassungen synchron](#-sprachfassungen-synchron)). |
 | ↳ **Verwandte Suchtreffer mit zusätzliche Tonspuren finden** | Führt eigenständige Suchtreffer derselben Folge (arte, ZDF/ZDFneo/3sat) als zusätzliche Tonspur zusammen - synchron ins Video eingebaut. |
@@ -187,6 +187,7 @@ Das Herzstück des Plugins. Hier definieren Sie, was regelmäßig gesucht wird.
 | **Bevorzugte Reihenfolge** | Legt fest, welche Auflösung bevorzugt wird: *Höchste zuerst* (Standard) oder *Niedrigste zuerst* (spart Speicherplatz). |
 | **Min. / Max. Auflösung** | Legt den zulässigen Auflösungsbereich fest (2160p/4K bis 144p). Streams außerhalb des Bereichs werden übersprungen. Für jeden Stream wird die reale Auflösung per ffmpeg ermittelt (verlangsamt den Scan leicht; prüft automatisch, ob die URL noch gültig ist). |
 | ↳ **Streng** | Überspringt Streams, deren Auflösung nicht ermittelt werden konnte. Andernfalls wird eine Schätzung anhand der Ziel-Qualität (1080p/720p/480p) verwendet. (Nur aktiv wenn Min. oder Max. Auflösung gesetzt). |
+| **Aus dem Titel entfernen** | Feste Textteile, die in jedem Titel einer Sendung stehen, z.B. „Die Trödel-Show mit Horst Lichter“ bei *Bares für Rares*. Ein Eintrag pro Zeile; der Text wird samt Trennzeichen (` - `, ` \| `, `: `) entfernt. Gilt für Dateiname und NFO neuer Downloads; bereits geladene Folgen werden deshalb nicht erneut geladen. |
 | **Datum/Uhrzeit im Titel** | Hängt das Datum oder die Uhrzeit an den Titel an (ideal für News/Daily). |
 | **Abo prüfen (Dry Run)** | Testet die Sucheinstellungen, ohne Dateien herunterzuladen. |
 
@@ -248,4 +249,4 @@ Zeigt die Server-Logs an, gefiltert auf Plugin-Einträge.
 
 ---
 ## Letze Anpassung der Readme
-* Plugin: v0.0.0.43 (Fork)
+* Plugin: v0.0.0.47 (Fork)

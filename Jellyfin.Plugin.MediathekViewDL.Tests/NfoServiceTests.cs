@@ -65,6 +65,9 @@ namespace Jellyfin.Plugin.MediathekViewDL.Tests
                 var dateAdded = root.Element("dateadded")?.Value;
                 Assert.NotNull(dateAdded);
                 Assert.Equal("2023-01-01 00:00:00", dateAdded);
+
+                // Aired (German local day)
+                Assert.Equal("2023-01-01", root.Element("aired")?.Value);
                 
                 // UniqueID
                 var uniqueId = root.Element("uniqueid");

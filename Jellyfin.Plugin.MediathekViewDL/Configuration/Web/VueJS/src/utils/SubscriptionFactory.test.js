@@ -191,6 +191,17 @@ describe('SubscriptionFactory', () => {
             expect(subscription.Metadata.AppendTimeToTitle).toBe(true)
         })
 
+        it('ShouldNotTakeTitleRemovalsFromDefaults', () => {
+            // Arrange
+            const defaults = { MetadataSettings: { TitleRemovals: 'Die Trödel-Show mit Horst Lichter' } }
+
+            // Act
+            const subscription = SubscriptionFactory.createDefault(defaults)
+
+            // Assert
+            expect(subscription.Metadata.TitleRemovals).toBe('')
+        })
+
         it('ShouldUseAccessibilitySettingsFlags_WhenProvided', () => {
             // Arrange
             const defaults = {
