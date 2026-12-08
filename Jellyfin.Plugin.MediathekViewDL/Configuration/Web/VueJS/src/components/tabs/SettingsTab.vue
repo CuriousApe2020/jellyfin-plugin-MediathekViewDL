@@ -729,6 +729,11 @@ onMounted(() => {
               <input v-model="defMaxDuration" type="number" class="field-input" placeholder="Kein Limit">
             </div>
           </div>
+          <div class="field">
+            <label class="field-label">Nur wenn diese Tonspur verfügbar ist (ISO Code, z.B. 'eng', bei mehreren mit Komma getrennt)</label>
+            <input v-model="defRequiredAudioLanguage" type="text" class="field-input" placeholder="leer = kein Filter, z.B. eng oder eng, fra">
+            <p class="field-desc">Wenn gesetzt, werden nur Titel heruntergeladen, die eine Tonspur in einer dieser Sprachen haben. Titel ohne passende Tonspur werden komplett übersprungen. Gilt als Standardwert für neue Abos.</p>
+          </div>
 
           <div class="sub-section-title">Download</div>
           <div class="checkbox-field">
@@ -960,11 +965,6 @@ onMounted(() => {
           <div class="checkbox-field">
             <label><input v-model="defDownloadHearingImpairedSubtitles" type="checkbox"> Untertitel für Gehörlose und Schwerhörige herunterladen</label>
             <p class="field-desc">Untertitel mit Geräuschen und Musik, als <code>Folge.deu.sdh.vtt</code> neben der Folge. Erkannt bei arte, ARD ("closed-captions") und ZDF (bei ZDF sind praktisch alle Untertitel so gekennzeichnet). Welche Sprachen, legt "Untertitel-Sprachen" im Reiter "Download" fest. Ausgeschaltet fehlen bei ZDF und oft bei arte also die deutschen Untertitel ganz.</p>
-          </div>
-          <div class="field">
-            <label class="field-label">Nur wenn diese Tonspur verfügbar ist (ISO Code, z.B. 'eng', bei mehreren mit Komma getrennt)</label>
-            <input v-model="defRequiredAudioLanguage" type="text" class="field-input" placeholder="leer = kein Filter, z.B. eng oder eng, fra">
-            <p class="field-desc">Wenn gesetzt, werden nur Titel heruntergeladen, die eine Tonspur in einer dieser Sprachen haben. Titel ohne passende Tonspur werden komplett übersprungen. Gilt als Standardwert für neue Abos.</p>
           </div>
         </div>
       </details>
