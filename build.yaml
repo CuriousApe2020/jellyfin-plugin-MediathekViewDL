@@ -22,6 +22,9 @@ changelog: >
   auch fuer manuelle Downloads). Das Vorschaubild von der Mediathek-Seite
   der Sendung (ZDF, ARD, arte, 3sat ...) wird als "<Video>-thumb.jpg" neben
   dem Video gespeichert; Jellyfin zeigt es als Episodenbild.
+  Neu im Abo (Metadaten): "Episodennummer dreistellig" (S2026E005) und
+  "Sonderzeichen im Dateinamen behalten" (? und " statt _; nur fuer
+  Linux-Dateisysteme).
 
   Zuvor in 0.0.0.47:
   Neu im Abo (Metadaten): "Aus dem Titel entfernen" - feste Textteile wie

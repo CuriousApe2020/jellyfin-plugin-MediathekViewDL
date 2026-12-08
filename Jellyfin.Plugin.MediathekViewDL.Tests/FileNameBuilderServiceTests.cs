@@ -77,6 +77,80 @@ namespace Jellyfin.Plugin.MediathekViewDL.Tests
             Assert.DoesNotContain("?", sanitized);
         }
 
+        private FileNameBuilderService CreateServiceWithDownloadPath()
+        {
+            var config = new PluginConfiguration();
+            config.Paths.DefaultDownloadPath = "/tmp/downloads";
+            _configProviderMock.Setup(x => x.ConfigurationOrNull).Returns(config);
+            return new FileNameBuilderService(_loggerMock.Object, _configProviderMock.Object, _libraryManagerMock.Object);
+        }
+
+        private static VideoInfo CreateEpisode(string title, int episode) => new()
+        {
+            Title = title,
+            Language = "deu",
+            SeasonNumber = 2026,
+            EpisodeNumber = episode,
+            IsShow = true
+        };
+
+        [Fact]
+        public void GenerateDownloadPaths_ShouldUseTwoDigitEpisodes_ByDefault()
+        {
+            // Arrange
+            var service = CreateServiceWithDownloadPath();
+            var subscription = new Subscription { Name = "Bares" };
+
+            // Act
+            var paths = service.GenerateDownloadPaths(CreateEpisode("Folge", 5), subscription, DownloadContext.Subscription);
+
+            // Assert
+            Assert.Equal("S2026E05 - Folge.mkv", Path.GetFileName(paths.MainFilePath));
+        }
+
+        [Fact]
+        public void GenerateDownloadPaths_ShouldUseThreeDigitEpisodes_WhenEnabled()
+        {
+            // Arrange
+            var service = CreateServiceWithDownloadPath();
+            var subscription = new Subscription { Name = "Bares", Metadata = new MetadataSettings { ThreeDigitEpisodeNumbers = true } };
+
+            // Act
+            var paths = service.GenerateDownloadPaths(CreateEpisode("Folge", 5), subscription, DownloadContext.Subscription);
+
+            // Assert
+            Assert.Equal("S2026E005 - Folge.mkv", Path.GetFileName(paths.MainFilePath));
+            Assert.Equal("S2026E005 - Folge.nfo", Path.GetFileName(paths.NfoFilePath));
+        }
+
+        [Fact]
+        public void GenerateDownloadPaths_ShouldReplaceSpecialCharacters_ByDefault()
+        {
+            // Arrange
+            var service = CreateServiceWithDownloadPath();
+            var subscription = new Subscription { Name = "Bares" };
+
+            // Act
+            var paths = service.GenerateDownloadPaths(CreateEpisode("\"Er wurde sehr geliebt!\" - Was ist das?", 221), subscription, DownloadContext.Subscription);
+
+            // Assert
+            Assert.Equal("S2026E221 - _Er wurde sehr geliebt!_ - Was ist das_.mkv", Path.GetFileName(paths.MainFilePath));
+        }
+
+        [Fact]
+        public void GenerateDownloadPaths_ShouldKeepSpecialCharacters_WhenEnabled()
+        {
+            // Arrange
+            var service = CreateServiceWithDownloadPath();
+            var subscription = new Subscription { Name = "Bares", Metadata = new MetadataSettings { KeepSpecialCharacters = true } };
+
+            // Act
+            var paths = service.GenerateDownloadPaths(CreateEpisode("\"Er wurde sehr geliebt!\" - Was ist das? 1/2", 221), subscription, DownloadContext.Subscription);
+
+            // Assert: "/" would name a directory and is still replaced.
+            Assert.Equal("S2026E221 - \"Er wurde sehr geliebt!\" - Was ist das? 1_2.mkv", Path.GetFileName(paths.MainFilePath));
+        }
+
         [Fact]
         public void GenerateDownloadPaths_ShouldReturnValidPaths_ForSimpleVideo()
         {

@@ -77,4 +77,18 @@ public record MetadataSettings
     /// from the item's Mediathek page (ZDF, ARD, arte, 3sat, ...).
     /// </summary>
     public bool SaveThumbnail { get; init; }
+
+    /// <summary>
+    /// Gets a value indicating whether episode numbers in file names get at least three digits
+    /// ("S2026E005" instead of "S2026E05"), for shows with more than 99 episodes per season.
+    /// </summary>
+    public bool ThreeDigitEpisodeNumbers { get; init; }
+
+    /// <summary>
+    /// Gets a value indicating whether file names keep characters such as ? " : * &lt; &gt; |
+    /// that Windows forbids. Only characters the server's own file system forbids (on Linux "/"),
+    /// plus "\" and control characters, are still replaced. Off by default: such names break on
+    /// Windows and on SMB shares opened from Windows.
+    /// </summary>
+    public bool KeepSpecialCharacters { get; init; }
 }
