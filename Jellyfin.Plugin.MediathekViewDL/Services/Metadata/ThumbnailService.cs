@@ -41,6 +41,12 @@ public partial class ThumbnailService : IThumbnailService
 
     private static readonly TimeSpan _regexTimeout = TimeSpan.FromSeconds(1);
 
+    // schema.org types whose image is the picture of the broadcast itself.
+    private static readonly HashSet<string> _mediaTypes = new(StringComparer.OrdinalIgnoreCase)
+    {
+        "VideoObject", "TVEpisode", "Episode", "Clip", "Movie", "TVSeason", "TVSeries", "BroadcastEvent", "CreativeWork"
+    };
+
     private readonly IHttpClientFactory _httpClientFactory;
     private readonly IConfigurationProvider _configurationProvider;
     private readonly ILogger<ThumbnailService> _logger;
@@ -74,8 +80,10 @@ public partial class ThumbnailService : IThumbnailService
     /// </summary>
     /// <param name="html">The page HTML.</param>
     /// <param name="pageUrl">The page address, to resolve relative image addresses against.</param>
+    /// <param name="allowHttp">Whether plain-HTTP image addresses may be used; if not, they are
+    /// passed over in favour of the next candidate.</param>
     /// <returns>The absolute image address, or null if the page names none.</returns>
-    public static Uri? FindImageUrl(string html, Uri pageUrl)
+    public static Uri? FindImageUrl(string html, Uri pageUrl, bool allowHttp = false)
     {
         var candidates = new List<string>();
         foreach (var key in new[] { "og:image:secure_url", "og:image", "og:image:url", "twitter:image", "twitter:image:src" })
@@ -90,7 +98,7 @@ public partial class ThumbnailService : IThumbnailService
             var decoded = WebUtility.HtmlDecode(candidate).Trim();
             if (decoded.Length > 0
                 && Uri.TryCreate(pageUrl, decoded, out var url)
-                && (url.Scheme == Uri.UriSchemeHttps || url.Scheme == Uri.UriSchemeHttp))
+                && (url.Scheme == Uri.UriSchemeHttps || (allowHttp && url.Scheme == Uri.UriSchemeHttp)))
             {
                 return url;
             }
@@ -155,7 +163,7 @@ public partial class ThumbnailService : IThumbnailService
                 return false;
             }
 
-            var imageUrl = FindImageUrl(html, pageUrl);
+            var imageUrl = FindImageUrl(html, pageUrl, _configurationProvider.ConfigurationOrNull?.Network.AllowHttp ?? false);
             if (imageUrl is null || !IsAllowed(imageUrl))
             {
                 _logger.LogInformation("The Mediathek page '{Url}' names no preview image.", pageUrl);
@@ -168,9 +176,10 @@ public partial class ThumbnailService : IThumbnailService
         {
             throw;
         }
-        catch (Exception ex) when (ex is HttpRequestException or IOException or UnauthorizedAccessException or OperationCanceledException)
+        catch (Exception ex)
         {
-            // A missing image must never cost the download itself.
+            // A missing image must never cost the download itself - whatever went wrong (network,
+            // file system, a regex timeout on an odd page, a malformed address).
             _logger.LogWarning(ex, "Could not store the preview image for '{Video}' from '{Url}'.", request.VideoPath, pageUrl);
             return false;
         }
@@ -205,13 +214,16 @@ public partial class ThumbnailService : IThumbnailService
 
     private static List<string> FindJsonLdImages(string html)
     {
-        var results = new List<string>();
+        // Images of the video/episode itself come first; an "image" of anything else on the page
+        // (the broadcaster as Organization, a presenter as Person) only if nothing better exists.
+        var preferred = new List<string>();
+        var others = new List<string>();
         foreach (Match script in JsonLdScript().Matches(html))
         {
             try
             {
                 using var doc = JsonDocument.Parse(script.Groups["json"].Value);
-                CollectJsonLdImages(doc.RootElement, results);
+                CollectJsonLdImages(doc.RootElement, preferred, others);
             }
             catch (JsonException)
             {
@@ -219,35 +231,54 @@ public partial class ThumbnailService : IThumbnailService
             }
         }
 
-        return results;
+        preferred.AddRange(others);
+        return preferred;
     }
 
-    private static void CollectJsonLdImages(JsonElement element, List<string> results)
+    private static void CollectJsonLdImages(JsonElement element, List<string> preferred, List<string> others)
     {
         switch (element.ValueKind)
         {
             case JsonValueKind.Array:
                 foreach (var child in element.EnumerateArray())
                 {
-                    CollectJsonLdImages(child, results);
+                    CollectJsonLdImages(child, preferred, others);
                 }
 
                 break;
             case JsonValueKind.Object:
+                var target = IsMediaObject(element) ? preferred : others;
                 foreach (var property in element.EnumerateObject())
                 {
                     if (property.NameEquals("thumbnailUrl") || property.NameEquals("image"))
                     {
-                        AddImageValue(property.Value, results);
+                        AddImageValue(property.Value, target);
                     }
                     else if (property.Value.ValueKind is JsonValueKind.Object or JsonValueKind.Array)
                     {
-                        CollectJsonLdImages(property.Value, results);
+                        CollectJsonLdImages(property.Value, preferred, others);
                     }
                 }
 
                 break;
         }
+    }
+
+    private static bool IsMediaObject(JsonElement element)
+    {
+        if (!element.TryGetProperty("@type", out var type))
+        {
+            return false;
+        }
+
+        var types = type.ValueKind switch
+        {
+            JsonValueKind.String => new[] { type.GetString() },
+            JsonValueKind.Array => type.EnumerateArray().Where(t => t.ValueKind == JsonValueKind.String).Select(t => t.GetString()).ToArray(),
+            _ => Array.Empty<string?>()
+        };
+
+        return types.Any(t => t is not null && _mediaTypes.Contains(t));
     }
 
     private static void AddImageValue(JsonElement value, List<string> results)

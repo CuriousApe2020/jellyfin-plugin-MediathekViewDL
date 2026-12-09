@@ -50,7 +50,10 @@ public static class TitleCleanup
         var cleaned = title;
         foreach (var part in parts)
         {
-            var pattern = $@"\s*[-–—|:·]?\s*{Regex.Escape(part)}\s*[-–—|:·]?\s*";
+            // Only whole words: "Show" must not take the start of "Showtanz".
+            var start = char.IsLetterOrDigit(part[0]) ? @"(?<![\p{L}\p{N}])" : string.Empty;
+            var end = char.IsLetterOrDigit(part[^1]) ? @"(?![\p{L}\p{N}])" : string.Empty;
+            var pattern = $@"\s*[-–—|:·]?\s*{start}{Regex.Escape(part)}{end}\s*[-–—|:·]?\s*";
             cleaned = Regex.Replace(cleaned, pattern, " - ", RegexOptions.IgnoreCase, _regexTimeout);
         }
 

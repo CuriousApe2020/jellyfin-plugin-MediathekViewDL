@@ -254,9 +254,18 @@ public class DownloadManager : IDownloadManager
         // Like the NFO, it belongs to the media that landed; a failed sidecar does not suppress it.
         // Skipped on cancellation (it is a network request) - the next run finds the video already
         // present and does not come back here, so the image is simply missing.
+        // A cancellation that arrives during the image request must not cost the NFO either: it
+        // is remembered here and surfaced together with every other cancellation below.
         if (mediaLanded && !notWritable && !cancelled && job.Thumbnail is not null)
         {
-            await _thumbnailService.SaveThumbnailAsync(job.Thumbnail, cancellationToken).ConfigureAwait(false);
+            try
+            {
+                await _thumbnailService.SaveThumbnailAsync(job.Thumbnail, cancellationToken).ConfigureAwait(false);
+            }
+            catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+            {
+                cancelled = true;
+            }
         }
 
         if (mediaLanded && !notWritable && job.NfoMetadata is not null && !File.Exists(job.NfoMetadata.FilePath))

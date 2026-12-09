@@ -210,7 +210,8 @@ public class FileNameBuilderService : IFileNameBuilderService
             return title;
         }
 
-        return title + trimmed;
+        // "- Die Trödel-Show" typed without the leading space would stick to the title.
+        return char.IsWhiteSpace(trimmed[0]) ? title + trimmed : title + " " + trimmed;
     }
 
     /// <summary>

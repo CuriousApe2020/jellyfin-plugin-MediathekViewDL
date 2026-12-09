@@ -1,7 +1,7 @@
 ---
 name: "CuriousApes-MediathekView-Downloader"
 guid: "b24a1e41-befb-455c-8417-69b89f25c335"
-version: "0.0.0.50"
+version: "0.0.0.51"
 targetAbi: "12.0.0.0"
 framework: "net10.0"
 overview: "Sucht und lädt Inhalte aus den Mediatheken über die MediathekViewWeb-API. Community-Fork mit zusätzlichen Funktionen (Nebenspur-Erkennung, Originalversion-Sprachauflösung, Sender-übergreifende Tonspur-Gruppierung)."
@@ -18,6 +18,16 @@ artifacts:
 - "MediathekView.Api.CuriousApe2020Fork.dll"
 
 changelog: >
+  Fehlerbehebungen beim Vorschaubild: Ein Abbruch oder ein unerwarteter
+  Fehler beim Abruf des Bildes konnte die NFO einer fertig geladenen Folge
+  dauerhaft verhindern. Nennt eine Seite zuerst eine http-Adresse, wird bei
+  ausgeschaltetem HTTP die naechste https-Adresse genommen. Aus JSON-LD
+  wird das Bild der Sendung einem Senderlogo vorgezogen.
+  "Aus dem Titel entfernen" entfernt nur noch ganze Woerter ("Show" nicht
+  aus "Showtanz"). "Zusatz am Dateinamen" ohne fuehrendes Leerzeichen
+  bekommt eines.
+
+  Zuvor in 0.0.0.50:
   Geaendert: "Aus dem Titel entfernen" wirkt nur noch auf den Episodentitel
   in der NFO; der Dateiname behaelt den Titel, wie der Sender ihn liefert.
   "Zusatz am Dateinamen" wird nicht mehr angehaengt, wenn der Titel schon

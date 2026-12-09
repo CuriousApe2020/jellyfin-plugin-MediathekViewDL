@@ -38,6 +38,16 @@ public class TitleCleanupTests
     }
 
     [Fact]
+    public void RemoveParts_ShouldOnlyRemoveWholeWords()
+    {
+        // Arrange / Act
+        var result = TitleCleanup.RemoveParts("Showtanz im Händlerraum - Show", "Show");
+
+        // Assert
+        Assert.Equal("Showtanz im Händlerraum", result);
+    }
+
+    [Fact]
     public void RemoveParts_ShouldKeepTitle_WhenNothingWouldBeLeft()
     {
         // Arrange
