@@ -138,17 +138,24 @@ namespace Jellyfin.Plugin.MediathekViewDL.Tests
         }
 
         [Fact]
-        public void GenerateDownloadPaths_ShouldKeepSpecialCharacters_WhenEnabled()
+        public void GenerateDownloadPaths_ShouldAppendFileNameSuffix_ToFilesOnly()
         {
             // Arrange
             var service = CreateServiceWithDownloadPath();
-            var subscription = new Subscription { Name = "Bares", Metadata = new MetadataSettings { KeepSpecialCharacters = true } };
+            var subscription = new Subscription
+            {
+                Name = "Bares",
+                Metadata = new MetadataSettings { ThreeDigitEpisodeNumbers = true, FileNameSuffix = " - Die Trödel-Show mit Horst Lichter" }
+            };
+            var episode = CreateEpisode("Wer setzt sich ins Eis?", 223);
 
             // Act
-            var paths = service.GenerateDownloadPaths(CreateEpisode("\"Er wurde sehr geliebt!\" - Was ist das? 1/2", 221), subscription, DownloadContext.Subscription);
+            var paths = service.GenerateDownloadPaths(episode, subscription, DownloadContext.Subscription);
 
-            // Assert: "/" would name a directory and is still replaced.
-            Assert.Equal("S2026E221 - \"Er wurde sehr geliebt!\" - Was ist das? 1_2.mkv", Path.GetFileName(paths.MainFilePath));
+            // Assert
+            Assert.Equal("S2026E223 - Wer setzt sich ins Eis_ - Die Trödel-Show mit Horst Lichter.mkv", Path.GetFileName(paths.MainFilePath));
+            Assert.Equal("S2026E223 - Wer setzt sich ins Eis_ - Die Trödel-Show mit Horst Lichter.nfo", Path.GetFileName(paths.NfoFilePath));
+            Assert.Equal("Wer setzt sich ins Eis?", episode.Title);
         }
 
         [Fact]

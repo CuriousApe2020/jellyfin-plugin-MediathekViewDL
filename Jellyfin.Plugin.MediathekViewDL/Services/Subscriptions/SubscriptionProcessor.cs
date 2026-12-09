@@ -1359,6 +1359,17 @@ public class SubscriptionProcessor : ISubscriptionProcessor
     }
 
     /// <summary>
+    /// Tells whether an item was broadcast on a Saturday or Sunday, German local time.
+    /// </summary>
+    /// <param name="item">The item.</param>
+    /// <returns>True for a weekend broadcast.</returns>
+    internal static bool IsWeekendBroadcast(ResultItemDto item)
+    {
+        var day = EpisodeAirDate.ToGermanDate(item.Timestamp.UtcDateTime).DayOfWeek;
+        return day is DayOfWeek.Saturday or DayOfWeek.Sunday;
+    }
+
+    /// <summary>
     /// Applies filtering rules to determine if the item should be processed.
     /// </summary>
     /// <returns>True if the item passes all filters; otherwise, false.</returns>
@@ -1367,6 +1378,12 @@ public class SubscriptionProcessor : ISubscriptionProcessor
         if (tempVideoInfo == null)
         {
             _logger.LogDebug("Skipping item '{Title}' due to video info parsing failure.", item.Title);
+            return false;
+        }
+
+        if (subscription.Search.SkipWeekendBroadcasts && IsWeekendBroadcast(item))
+        {
+            _logger.LogDebug("Skipping item '{Title}' as it was broadcast on a weekend.", item.Title);
             return false;
         }
 

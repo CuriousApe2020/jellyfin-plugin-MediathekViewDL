@@ -7,6 +7,7 @@ export const SubscriptionFactory = {
       Criteria: [{ Fields: ['Title', 'Topic'], Query: '', IsExclude: false }],
       MinDurationMinutes: defaults.SearchSettings?.MinDurationMinutes || null,
       MaxDurationMinutes: defaults.SearchSettings?.MaxDurationMinutes || null,
+      SkipWeekendBroadcasts: defaults.SearchSettings?.SkipWeekendBroadcasts || false,
       MinBroadcastDate: null,
       MaxBroadcastDate: null
     },
@@ -53,7 +54,7 @@ export const SubscriptionFactory = {
       // Per series, so never taken from the defaults.
       TitleRemovals: '',
       ThreeDigitEpisodeNumbers: false,
-      KeepSpecialCharacters: false
+      FileNameSuffix: ''
     },
     Accessibility: {
       AllowAudioDescription: defaults.AccessibilitySettings?.AllowAudioDescription || false,
