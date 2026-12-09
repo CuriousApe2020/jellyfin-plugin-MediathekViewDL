@@ -158,6 +158,21 @@ namespace Jellyfin.Plugin.MediathekViewDL.Tests
             Assert.Equal("Wer setzt sich ins Eis?", episode.Title);
         }
 
+        [Theory]
+        [InlineData("Wer setzt sich ins Eis?", " - Die Trödel-Show mit Horst Lichter", "Wer setzt sich ins Eis? - Die Trödel-Show mit Horst Lichter")]
+        [InlineData("Wer setzt sich ins Eis? - Die Trödel-Show mit Horst Lichter", " - Die Trödel-Show mit Horst Lichter", "Wer setzt sich ins Eis? - Die Trödel-Show mit Horst Lichter")]
+        [InlineData("Wer setzt sich ins Eis? - die trödel-show mit horst lichter", " - Die Trödel-Show mit Horst Lichter", "Wer setzt sich ins Eis? - die trödel-show mit horst lichter")]
+        [InlineData("Titel", null, "Titel")]
+        [InlineData("Titel", "", "Titel")]
+        public void AppendFileNameSuffix_ShouldAppendOnce(string title, string? suffix, string expected)
+        {
+            // Arrange / Act
+            var result = FileNameBuilderService.AppendFileNameSuffix(title, suffix);
+
+            // Assert
+            Assert.Equal(expected, result);
+        }
+
         [Fact]
         public void GenerateDownloadPaths_ShouldReturnValidPaths_ForSimpleVideo()
         {

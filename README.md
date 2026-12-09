@@ -189,9 +189,9 @@ Das Herzstück des Plugins. Hier definieren Sie, was regelmäßig gesucht wird.
 | ↳ **Streng** | Überspringt Streams, deren Auflösung nicht ermittelt werden konnte. Andernfalls wird eine Schätzung anhand der Ziel-Qualität (1080p/720p/480p) verwendet. (Nur aktiv wenn Min. oder Max. Auflösung gesetzt). |
 | **Vorschaubild des Senders speichern** | Speichert das Vorschaubild der Sendung von ihrer Mediathek-Seite (ZDF, ARD, arte, 3sat …) als `<Videoname>-thumb.jpg` neben dem Video; Jellyfin zeigt es als Episodenbild. Gelesen wird, was die Seite für Link-Vorschauen angibt (`og:image`, ersatzweise `twitter:image` oder JSON-LD). Liegt schon ein `-thumb`-Bild neben dem Video, bleibt es unverändert. Der Standardwert unter *Abo-Standardwerte* gilt auch für manuelle Downloads. Tipp: damit Jellyfin das Bild nicht durch ein anderes ersetzt, in der Bibliothek bei *Episoden-Bildabrufer* Online-Quellen wie „TheMovieDb“ abwählen. |
 | **Episodennummer dreistellig** | Dateinamen mit `S2026E005` statt `S2026E05`, für Sendungen mit mehr als 99 Folgen pro Staffel. |
-| **Zusatz am Dateinamen** | Fester Text, der nur im Dateinamen an den Titel angehängt wird, nicht im NFO-Titel. Zusammen mit „Aus dem Titel entfernen“ enden so alle Dateinamen gleich (z.B. `… - Die Trödel-Show mit Horst Lichter.mkv`), während der Episodentitel ohne den Zusatz bleibt. |
+| **Zusatz am Dateinamen** | Fester Text, der **nur an den Dateinamen** angehängt wird, nie an den NFO-Titel – z.B. ` - Die Trödel-Show mit Horst Lichter`, damit alle Dateinamen gleich enden. Endet der Titel schon mit dem Text, wird er nicht doppelt angehängt. |
 | **Sendungen am Wochenende überspringen** (Reiter *Suche*) | Lädt nichts, was an einem Samstag oder Sonntag (deutsche Zeit) gesendet wurde – für tägliche Sendungen, deren Wochenend-Termine Wiederholungen sind. Auch Wochenend-Specials werden dann nicht geladen. |
-| **Aus dem Titel entfernen** | Feste Textteile, die in jedem Titel einer Sendung stehen, z.B. „Die Trödel-Show mit Horst Lichter“ bei *Bares für Rares*. Ein Eintrag pro Zeile; der Text wird samt Trennzeichen (` - `, ` \| `, `: `) entfernt. Gilt für Dateiname und NFO neuer Downloads; bereits geladene Folgen werden deshalb nicht erneut geladen. |
+| **Aus dem Titel entfernen** | Entfernt feste Textteile **nur aus dem Episodentitel in der .nfo** (den Jellyfin anzeigt), z.B. „Die Trödel-Show mit Horst Lichter“ bei *Bares für Rares*. Der Dateiname behält den Titel so, wie der Sender ihn liefert. Ein Eintrag pro Zeile; der Text wird samt Trennzeichen (` - `, ` \| `, `: `) entfernt. Gilt für neue Downloads. |
 | **Datum/Uhrzeit im Titel** | Hängt das Datum oder die Uhrzeit an den Titel an (ideal für News/Daily). |
 | **Abo prüfen (Dry Run)** | Testet die Sucheinstellungen, ohne Dateien herunterzuladen. |
 
@@ -253,4 +253,4 @@ Zeigt die Server-Logs an, gefiltert auf Plugin-Einträge.
 
 ---
 ## Letze Anpassung der Readme
-* Plugin: v0.0.0.49 (Fork)
+* Plugin: v0.0.0.50 (Fork)

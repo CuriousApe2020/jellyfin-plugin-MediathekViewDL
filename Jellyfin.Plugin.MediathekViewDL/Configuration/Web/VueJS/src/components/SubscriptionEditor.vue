@@ -607,12 +607,12 @@ function updateDate(target, field, value) {
                     <div v-if="!editedSub.Metadata.KeepOriginalTitle" class="field">
                         <label class="field-label">Aus dem Titel entfernen</label>
                         <textarea v-model="editedSub.Metadata.TitleRemovals" class="field-input" rows="3" placeholder="z.B. Die Trödel-Show mit Horst Lichter"></textarea>
-                        <p class="field-desc">Ein Eintrag pro Zeile. Der Text wird samt Trennzeichen (" - ", " | ", ": ") aus jedem Titel dieses Abos entfernt, Groß-/Kleinschreibung egal. Gilt für Dateiname und NFO neuer Downloads.</p>
+                        <p class="field-desc">Entfernt den Text <strong>nur aus dem Episodentitel in der .nfo</strong> – das ist der Titel, den Jellyfin anzeigt. Der Dateiname ist davon nicht betroffen und behält den Titel so, wie der Sender ihn liefert. Ein Eintrag pro Zeile; der Text wird samt Trennzeichen (" - ", " | ", ": ") entfernt, Groß-/Kleinschreibung egal. Gilt für neue Downloads.</p>
                     </div>
                     <div class="field">
                         <label class="field-label">Zusatz am Dateinamen</label>
                         <input v-model="editedSub.Metadata.FileNameSuffix" type="text" class="field-input" placeholder="z.B.  - Die Trödel-Show mit Horst Lichter">
-                        <p class="field-desc">Wird nur im Dateinamen an den Titel angehängt, nicht im Titel der NFO. Zusammen mit „Aus dem Titel entfernen“ enden so alle Dateinamen gleich, während der Episodentitel ohne den Zusatz bleibt. Leerzeichen und Trennzeichen am Anfang gehören zum Zusatz.</p>
+                        <p class="field-desc">Wird <strong>nur an den Dateinamen</strong> angehängt, nie an den Titel in der .nfo – so enden alle Dateinamen gleich. Endet der Titel schon mit diesem Text, wird er nicht noch einmal angehängt. Leerzeichen und Trennzeichen am Anfang gehören zum Zusatz, z.B. <code> - Die Trödel-Show mit Horst Lichter</code>.</p>
                     </div>
                 </div>
 

@@ -65,9 +65,10 @@ public record MetadataSettings
     public bool KeepOriginalTitle { get; init; }
 
     /// <summary>
-    /// Gets fixed text to remove from every title of this subscription, one entry per line, e.g.
-    /// "Die Trödel-Show mit Horst Lichter". Removed case-insensitively together with the separator
-    /// joining it to the rest of the title. Ignored when <see cref="KeepOriginalTitle"/> is set.
+    /// Gets fixed text to remove from the episode title in the NFO - the title Jellyfin shows - one
+    /// entry per line, e.g. "Die Trödel-Show mit Horst Lichter". Removed case-insensitively together
+    /// with the separator joining it to the rest of the title. The file name is not affected: it
+    /// keeps the title as the broadcaster sent it. Ignored when <see cref="KeepOriginalTitle"/> is set.
     /// </summary>
     public string? TitleRemovals { get; init; }
 
@@ -86,9 +87,8 @@ public record MetadataSettings
 
     /// <summary>
     /// Gets fixed text appended to the title in file names only, never in the NFO title - e.g.
-    /// " - Die Trödel-Show mit Horst Lichter" for a library whose file names carry it while the
-    /// episode titles do not. Usually paired with <see cref="TitleRemovals"/> removing the same text
-    /// from the broadcaster's title, so that every file ends the same way. Empty = nothing appended.
+    /// " - Die Trödel-Show mit Horst Lichter", so that every file name ends the same way. Not
+    /// appended when the title already ends with it. Empty = nothing appended.
     /// </summary>
     public string? FileNameSuffix { get; init; }
 }

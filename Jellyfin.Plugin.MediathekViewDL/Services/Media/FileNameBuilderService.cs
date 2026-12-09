@@ -145,8 +145,9 @@ public class FileNameBuilderService : IFileNameBuilderService
             _ => string.Empty
         };
 
-        // The suffix belongs to the file name only; the NFO keeps the bare title.
-        var title = videoInfo.Title + (subscription.Metadata.FileNameSuffix ?? string.Empty).TrimEnd();
+        // The suffix belongs to the file name only; the NFO keeps the bare title. A title that
+        // already ends with it (the broadcaster sent it along) does not get it a second time.
+        var title = AppendFileNameSuffix(videoInfo.Title, subscription.Metadata.FileNameSuffix);
         fileNamePart = string.IsNullOrWhiteSpace(fileNamePart) ? title : $"{fileNamePart} - {title}";
 
         if (targetType != FileType.Subtitle)
@@ -193,6 +194,23 @@ public class FileNameBuilderService : IFileNameBuilderService
         }
 
         return SanitizeFileName(fileNamePart);
+    }
+
+    /// <summary>
+    /// Appends the subscription's file name suffix to a title, unless the title already ends with it.
+    /// </summary>
+    /// <param name="title">The title.</param>
+    /// <param name="suffix">The configured suffix, e.g. " - Die Trödel-Show mit Horst Lichter".</param>
+    /// <returns>The title with the suffix.</returns>
+    internal static string AppendFileNameSuffix(string title, string? suffix)
+    {
+        var trimmed = suffix?.TrimEnd();
+        if (string.IsNullOrWhiteSpace(trimmed) || title.TrimEnd().EndsWith(trimmed.Trim(), StringComparison.OrdinalIgnoreCase))
+        {
+            return title;
+        }
+
+        return title + trimmed;
     }
 
     /// <summary>
