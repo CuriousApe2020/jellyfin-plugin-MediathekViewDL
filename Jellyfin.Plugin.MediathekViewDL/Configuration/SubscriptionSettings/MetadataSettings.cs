@@ -85,14 +85,6 @@ public record MetadataSettings
     public bool ThreeDigitEpisodeNumbers { get; init; }
 
     /// <summary>
-    /// Gets a value indicating whether file names keep characters such as ? " : * &lt; &gt; |
-    /// that Windows forbids. Only characters the server's own file system forbids (on Linux "/"),
-    /// plus "\" and control characters, are still replaced. Off by default: such names break on
-    /// Windows and on SMB shares opened from Windows.
-    /// </summary>
-    public bool KeepSpecialCharacters { get; init; }
-
-    /// <summary>
     /// Gets fixed text appended to the title in file names only, never in the NFO title - e.g.
     /// " - Die Trödel-Show mit Horst Lichter" for a library whose file names carry it while the
     /// episode titles do not. Usually paired with <see cref="TitleRemovals"/> removing the same text

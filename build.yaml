@@ -21,8 +21,9 @@ changelog: >
   Neu im Abo: "Zusatz am Dateinamen" - fester Text nur im Dateinamen,
   nicht im NFO-Titel (z.B. " - Die Trödel-Show mit Horst Lichter").
   Neu im Abo (Suche): "Sendungen am Wochenende ueberspringen".
-  Geaendert: mit "Sonderzeichen im Dateinamen behalten" wird "/" zu "-"
-  statt "_".
+  Entfernt: die Option "Sonderzeichen im Dateinamen behalten" aus 0.0.0.48.
+  Dateinamen ersetzen ? " : * < > | / \ wieder immer durch "_"; der
+  richtige Titel steht in der NFO.
 
   Zuvor in 0.0.0.48:
   Neu: Vorschaubild des Senders speichern (Abo, Metadaten; Standardwert

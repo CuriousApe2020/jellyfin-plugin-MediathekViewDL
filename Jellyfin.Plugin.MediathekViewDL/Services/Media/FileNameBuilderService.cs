@@ -22,14 +22,6 @@ public class FileNameBuilderService : IFileNameBuilderService
     // Invalid characters for file names on most file systems
     private readonly char[] _invalidFileNameChars = Path.GetInvalidFileNameChars().Concat(new char[] { '<', '>', ':', '"', '/', '\\', '|', '?', '*' }).ToArray();
 
-    // Only what the server's own file system forbids, plus "\\" (a path separator for every Windows
-    // client) and control characters - for subscriptions that keep the title's real characters.
-    private static readonly char[] _systemInvalidFileNameChars = Path.GetInvalidFileNameChars()
-        .Concat(new[] { '/', '\\' })
-        .Concat(Enumerable.Range(0, 32).Select(c => (char)c))
-        .Distinct()
-        .ToArray();
-
     private readonly char[] _invalidFolderNameChars = Path.GetInvalidPathChars().Concat(new char[] { '<', '>', ':', '"', '/', '\\', '|', '?', '*' }).ToArray();
 
     /// <summary>
@@ -73,12 +65,7 @@ public class FileNameBuilderService : IFileNameBuilderService
     /// <inheritdoc />
     public string SanitizeFileName(string fileName)
     {
-        return SanitizeFileName(fileName, _invalidFileNameChars);
-    }
-
-    private static string SanitizeFileName(string fileName, char[] invalidChars)
-    {
-        var sanitized = string.Join("_", fileName.Split(invalidChars));
+        var sanitized = string.Join("_", fileName.Split(_invalidFileNameChars));
 
         // "." and ".." are valid characters but name the current and the parent directory: combined
         // with a download path they would leave it.
@@ -205,11 +192,7 @@ public class FileNameBuilderService : IFileNameBuilderService
                 break;
         }
 
-        // Keeping the title's real characters, "/" (which would name a directory) becomes "-": it
-        // joins two things far more often than anything else ("1/2", "Gold/Silber").
-        return subscription.Metadata.KeepSpecialCharacters
-            ? SanitizeFileName(fileNamePart.Replace('/', '-'), _systemInvalidFileNameChars)
-            : SanitizeFileName(fileNamePart, _invalidFileNameChars);
+        return SanitizeFileName(fileNamePart);
     }
 
     /// <summary>

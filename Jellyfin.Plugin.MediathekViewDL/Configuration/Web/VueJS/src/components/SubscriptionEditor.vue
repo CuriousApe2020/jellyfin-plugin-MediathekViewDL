@@ -115,7 +115,6 @@ watch(() => props.subscription, (newVal) => {
         copy.Metadata.TitleRemovals = copy.Metadata.TitleRemovals ?? ''
         copy.Metadata.SaveThumbnail = copy.Metadata.SaveThumbnail ?? false
         copy.Metadata.ThreeDigitEpisodeNumbers = copy.Metadata.ThreeDigitEpisodeNumbers ?? false
-        copy.Metadata.KeepSpecialCharacters = copy.Metadata.KeepSpecialCharacters ?? false
         copy.Metadata.FileNameSuffix = copy.Metadata.FileNameSuffix ?? ''
         copy.Search.SkipWeekendBroadcasts = copy.Search.SkipWeekendBroadcasts ?? false
         copy.Accessibility.DownloadClearSpeech = copy.Accessibility.DownloadClearSpeech ?? false
@@ -604,12 +603,6 @@ function updateDate(target, field, value) {
                             <input v-model="editedSub.Metadata.ThreeDigitEpisodeNumbers" type="checkbox"> Episodennummer dreistellig
                         </label>
                         <p class="field-desc">Dateinamen mit <code>S2026E005</code> statt <code>S2026E05</code> – für Sendungen mit mehr als 99 Folgen pro Staffel.</p>
-                    </div>
-                    <div class="checkbox-field">
-                        <label>
-                            <input v-model="editedSub.Metadata.KeepSpecialCharacters" type="checkbox"> Sonderzeichen im Dateinamen behalten
-                        </label>
-                        <p class="field-desc">Behält Zeichen wie <code>?</code>, <code>"</code> und <code>:</code> aus dem Titel im Dateinamen, statt sie durch <code>_</code> zu ersetzen. Nur für Bibliotheken auf Linux-Dateisystemen: unter Windows und auf Windows-/SMB-Freigaben sind solche Namen ungültig.</p>
                     </div>
                     <div v-if="!editedSub.Metadata.KeepOriginalTitle" class="field">
                         <label class="field-label">Aus dem Titel entfernen</label>
