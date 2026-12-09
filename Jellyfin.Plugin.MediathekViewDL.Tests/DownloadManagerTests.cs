@@ -235,6 +235,35 @@ public class DownloadManagerTests
     }
 
     [Fact]
+    public async Task ExecuteJobAsync_ShouldStillWriteNfo_WhenCancelledDuringThumbnail()
+    {
+        // Arrange: the run is cancelled while the preview image is being fetched.
+        var videoPath = Path.Combine(Path.GetTempPath(), $"video_{Guid.NewGuid():N}.mp4");
+        var nfoPath = Path.Combine(Path.GetTempPath(), $"nfo_{Guid.NewGuid():N}.nfo");
+        var job = CreateJob("https://zdf.de/video.mp4", videoPath, DownloadType.FFmpegDownload);
+        job.Thumbnail = new ThumbnailRequest("https://www.zdf.de/video/folge-1", videoPath);
+        job.NfoMetadata = new NfoDTO { FilePath = nfoPath };
+        using var cts = new CancellationTokenSource();
+        _validationServiceMock
+            .Setup(s => s.ValidateUrlAsync(It.IsAny<string>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(true);
+        _thumbnailServiceMock
+            .Setup(t => t.SaveThumbnailAsync(job.Thumbnail, It.IsAny<CancellationToken>()))
+            .Returns(async () =>
+            {
+                await cts.CancelAsync();
+                throw new OperationCanceledException(cts.Token);
+            });
+
+        // Act
+        var exception = await Record.ExceptionAsync(() => _downloadManager.ExecuteJobAsync(job, Mock.Of<IProgress<double>>(), cts.Token));
+
+        // Assert: the NFO is written before the cancellation is surfaced.
+        Assert.IsAssignableFrom<OperationCanceledException>(exception);
+        _nfoServiceMock.Verify(n => n.CreateNfo(job.NfoMetadata), Times.Once());
+    }
+
+    [Fact]
     public async Task ExecuteJobAsync_ShouldNotSaveThumbnail_WhenTheVideoFailed()
     {
         // Arrange

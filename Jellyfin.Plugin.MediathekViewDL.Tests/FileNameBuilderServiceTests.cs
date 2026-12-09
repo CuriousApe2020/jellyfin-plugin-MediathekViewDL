@@ -162,6 +162,7 @@ namespace Jellyfin.Plugin.MediathekViewDL.Tests
         [InlineData("Wer setzt sich ins Eis?", " - Die Trödel-Show mit Horst Lichter", "Wer setzt sich ins Eis? - Die Trödel-Show mit Horst Lichter")]
         [InlineData("Wer setzt sich ins Eis? - Die Trödel-Show mit Horst Lichter", " - Die Trödel-Show mit Horst Lichter", "Wer setzt sich ins Eis? - Die Trödel-Show mit Horst Lichter")]
         [InlineData("Wer setzt sich ins Eis? - die trödel-show mit horst lichter", " - Die Trödel-Show mit Horst Lichter", "Wer setzt sich ins Eis? - die trödel-show mit horst lichter")]
+        [InlineData("Titel", "- Die Trödel-Show mit Horst Lichter", "Titel - Die Trödel-Show mit Horst Lichter")]
         [InlineData("Titel", null, "Titel")]
         [InlineData("Titel", "", "Titel")]
         public void AppendFileNameSuffix_ShouldAppendOnce(string title, string? suffix, string expected)

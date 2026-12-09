@@ -138,6 +138,81 @@ public class ThumbnailServiceTests : IDisposable
         Assert.Null(result);
     }
 
+    [Fact]
+    public void FindImageUrl_ShouldSkipHttpImage_WhenHttpIsNotAllowed()
+    {
+        // Arrange
+        const string Html = """
+            <meta property="og:image" content="http://www.zdf.de/assets/a.jpg">
+            <meta name="twitter:image" content="https://www.zdf.de/assets/b.jpg">
+            """;
+
+        // Act
+        var withoutHttp = ThumbnailService.FindImageUrl(Html, _pageUrl);
+        var withHttp = ThumbnailService.FindImageUrl(Html, _pageUrl, allowHttp: true);
+
+        // Assert
+        Assert.Equal("https://www.zdf.de/assets/b.jpg", withoutHttp?.ToString());
+        Assert.Equal("http://www.zdf.de/assets/a.jpg", withHttp?.ToString());
+    }
+
+    [Fact]
+    public void FindImageUrl_ShouldPreferVideoImageOverLogoInJsonLd()
+    {
+        // Arrange
+        const string Html = """
+            <script type="application/ld+json">
+            {"@graph":[
+              {"@type":"Organization","name":"ZDF","image":"https://www.zdf.de/logo.png"},
+              {"@type":"VideoObject","name":"Folge","thumbnailUrl":"https://www.zdf.de/assets/folge.jpg"}
+            ]}
+            </script>
+            """;
+
+        // Act
+        var result = ThumbnailService.FindImageUrl(Html, _pageUrl);
+
+        // Assert
+        Assert.Equal("https://www.zdf.de/assets/folge.jpg", result?.ToString());
+    }
+
+    [Fact]
+    public async Task SaveThumbnailAsync_ShouldReturnFalse_OnUnexpectedErrors()
+    {
+        // Arrange: an exception type outside the usual network/file errors.
+        var handler = new Mock<HttpMessageHandler>();
+        handler
+            .Protected()
+            .Setup<Task<HttpResponseMessage>>("SendAsync", ItExpr.IsAny<HttpRequestMessage>(), ItExpr.IsAny<CancellationToken>())
+            .ThrowsAsync(new InvalidOperationException("boom"));
+        var factory = new Mock<IHttpClientFactory>();
+        factory.Setup(f => f.CreateClient(It.IsAny<string>())).Returns(() => new HttpClient(handler.Object, disposeHandler: false));
+        var configProvider = new Mock<IConfigurationProvider>();
+        configProvider.SetupGet(p => p.ConfigurationOrNull).Returns(_configuration);
+        var service = new ThumbnailService(factory.Object, configProvider.Object, Mock.Of<ILogger<ThumbnailService>>());
+
+        // Act
+        var exception = await Record.ExceptionAsync(() => service.SaveThumbnailAsync(new ThumbnailRequest(_pageUrl.ToString(), Path.Combine(_directory, "Folge.mkv")), CancellationToken.None));
+
+        // Assert
+        Assert.Null(exception);
+    }
+
+    [Fact]
+    public async Task SaveThumbnailAsync_ShouldRethrow_WhenCancelled()
+    {
+        // Arrange
+        using var cts = new CancellationTokenSource();
+        await cts.CancelAsync();
+        Respond(_pageUrl.ToString(), "text/html", """<meta property="og:image" content="https://www.zdf.de/assets/x.jpg">""");
+
+        // Act
+        var exception = await Record.ExceptionAsync(() => _service.SaveThumbnailAsync(new ThumbnailRequest(_pageUrl.ToString(), Path.Combine(_directory, "Folge.mkv")), cts.Token));
+
+        // Assert
+        Assert.IsAssignableFrom<OperationCanceledException>(exception);
+    }
+
     [Theory]
     [InlineData("image/jpeg", "https://x.de/a", ".jpg")]
     [InlineData("image/png", "https://x.de/a", ".png")]
