@@ -236,6 +236,58 @@ namespace Jellyfin.Plugin.MediathekViewDL.Tests
         }
 
         [Fact]
+        public async Task GetJobsForSubscriptionAsync_ShouldSkipARepeat_WhenNumberingByAirDate()
+        {
+            // Arrange: first broadcast Saturday 13.12.2025, repeat Sunday 08.02.2026 under a new id.
+            var subscription = new Subscription
+            {
+                Name = "Kunst und Krempel",
+                Metadata = new MetadataSettings { CreateNfo = true, SeasonEpisodeFromAirDate = true }
+            };
+            var original = new ResultItem
+            {
+                Id = "first",
+                Title = "Flohmarktfund · Silberbesteck und mehr",
+                UrlVideo = "http://test.com/first.mp4",
+                Timestamp = new DateTimeOffset(2025, 12, 13, 18, 30, 0, TimeSpan.Zero).ToUnixTimeSeconds()
+            };
+            var repeat = new ResultItem
+            {
+                Id = "repeat",
+                Title = "Flohmarktfund · Silberbesteck und mehr",
+                UrlVideo = "http://test.com/repeat.mp4",
+                Timestamp = new DateTimeOffset(2026, 2, 8, 15, 0, 0, TimeSpan.Zero).ToUnixTimeSeconds()
+            };
+            var resultChannels = new ResultChannels
+            {
+                Results = new Collection<ResultItem> { repeat, original },
+                QueryInfo = new QueryInfo { TotalResults = 2 }
+            };
+            _apiClientMock
+                .Setup(x => x.SearchAsync(It.IsAny<ApiQueryDto>(), It.IsAny<CancellationToken>()))
+                .ReturnsAsync(resultChannels.ToDto(new ApiQueryDto(), false));
+            _videoParserMock
+                .Setup(x => x.ParseVideoInfo(It.IsAny<string>(), It.IsAny<string>(), It.IsAny<string>()))
+                .Returns((string _, string title, string _) => new VideoInfo { Title = title, Language = "deu", IsShow = false });
+            _fileNameBuilderServiceMock
+                .Setup(x => x.GenerateDownloadPaths(It.IsAny<VideoInfo>(), It.IsAny<Subscription>(), It.IsAny<DownloadContext>(), It.IsAny<FileType?>()))
+                .Returns((VideoInfo v, Subscription _, DownloadContext _, FileType? _) => new DownloadPaths
+                {
+                    DirectoryPath = "/tmp",
+                    MainFilePath = $"/tmp/S{v.SeasonNumber}E{v.EpisodeNumber:D2}.mkv",
+                    NfoFilePath = $"/tmp/S{v.SeasonNumber}E{v.EpisodeNumber:D2}.nfo"
+                });
+
+            // Act
+            var jobs = await _processor.GetJobsForSubscriptionAsync(subscription, false, CancellationToken.None);
+
+            // Assert: only the first broadcast, as week 50 of 2025.
+            var job = Assert.Single(jobs);
+            Assert.Equal(2025, job.NfoMetadata?.Season);
+            Assert.Equal(50, job.NfoMetadata?.Episode);
+        }
+
+        [Fact]
         public async Task GetJobsForSubscriptionAsync_ShouldNotDetectSecondaryAudio_WhenDisabled()
         {
             // Arrange

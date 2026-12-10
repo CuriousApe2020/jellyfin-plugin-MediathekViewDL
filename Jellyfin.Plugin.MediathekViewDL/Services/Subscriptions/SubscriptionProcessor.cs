@@ -267,6 +267,30 @@ public class SubscriptionProcessor : ISubscriptionProcessor
 
         var burnedInDuplicates = BurnedInSubtitleVariants.FindDuplicates(results);
 
+        // Numbering by broadcast day: a repeat (new id, no marker) would become a second episode.
+        // The earliest day of each title in this result set, and the episodes already on disk.
+        Dictionary<string, DateOnly>? firstAirDayByTitle = null;
+        Dictionary<string, HashSet<(int Season, int Episode)>>? episodesOnDisk = null;
+        if (subscription.Metadata.SeasonEpisodeFromAirDate)
+        {
+            firstAirDayByTitle = new Dictionary<string, DateOnly>(StringComparer.Ordinal);
+            foreach (var result in results)
+            {
+                var key = RepeatTitleKey(subscription, result);
+                var day = EpisodeAirDate.ToGermanDate(result.Timestamp.UtcDateTime);
+                if (key.Length > 0 && (!firstAirDayByTitle.TryGetValue(key, out var known) || day < known))
+                {
+                    firstAirDayByTitle[key] = day;
+                }
+            }
+
+            episodesOnDisk = subscription.IsVirtual
+                ? []
+                : RepeatBroadcastDetector.ScanEpisodes(
+                    _fileNameBuilderService.GetSubscriptionBaseDirectory(subscription, DownloadContext.Subscription),
+                    subscription.Metadata.FileNameSuffix);
+        }
+
         foreach (var item in results)
         {
             if (burnedInDuplicates.Contains(item))
@@ -314,6 +338,31 @@ public class SubscriptionProcessor : ISubscriptionProcessor
                 tempVideoInfo.EpisodeNumber = airEpisode;
                 tempVideoInfo.AbsoluteEpisodeNumber = null;
                 tempVideoInfo.IsShow = true;
+
+                var titleKey = RepeatTitleKey(subscription, item);
+                var airDay = EpisodeAirDate.ToGermanDate(item.Timestamp.UtcDateTime);
+                if (firstAirDayByTitle is not null && firstAirDayByTitle.TryGetValue(titleKey, out var firstDay) && firstDay < airDay)
+                {
+                    _logger.LogInformation(
+                        "Skipping '{Title}' (ID: {Id}) from {AirDay}: repeat of the broadcast from {FirstDay}.",
+                        item.Title,
+                        item.Id,
+                        airDay.ToString("dd.MM.yyyy", CultureInfo.InvariantCulture),
+                        firstDay.ToString("dd.MM.yyyy", CultureInfo.InvariantCulture));
+                    continue;
+                }
+
+                if (episodesOnDisk is not null && RepeatBroadcastDetector.IsOnDiskElsewhere(episodesOnDisk, titleKey, airSeason, airEpisode, out var existing))
+                {
+                    _logger.LogInformation(
+                        "Skipping '{Title}' (ID: {Id}) from {AirDay}: repeat of S{Season}E{Episode:D2}, which is already on disk.",
+                        item.Title,
+                        item.Id,
+                        airDay.ToString("dd.MM.yyyy", CultureInfo.InvariantCulture),
+                        existing.Season,
+                        existing.Episode);
+                    continue;
+                }
             }
 
             await SetOvLanguageIfSetAsync(subscription, tempVideoInfo, item, cancellationToken).ConfigureAwait(false);
@@ -371,6 +420,18 @@ public class SubscriptionProcessor : ISubscriptionProcessor
 
             yield return (item, tempVideoInfo!);
         }
+    }
+
+    /// <summary>
+    /// The title key repeats are compared by: the episode title as the file name gets it (markers
+    /// such as AD or the language removed), reduced to letters and digits.
+    /// </summary>
+    private string RepeatTitleKey(Subscription subscription, ResultItemDto item)
+    {
+        var title = subscription.Metadata.KeepOriginalTitle
+            ? item.Title
+            : _videoParser.ParseVideoInfo(subscription.Name, item.Title, item.Channel)?.Title ?? item.Title;
+        return RepeatBroadcastDetector.NormalizeTitle(title);
     }
 
     /// <inheritdoc/>

@@ -609,7 +609,7 @@ function updateDate(target, field, value) {
                         <label>
                             <input v-model="editedSub.Metadata.SeasonEpisodeFromAirDate" type="checkbox"> Staffel/Folge aus dem Sendedatum
                         </label>
-                        <p class="field-desc">Für wöchentliche Sendungen ohne Nummer im Titel (z.B. <em>Kunst + Krempel</em>): Staffel = Jahr, Folge = Kalenderwoche des Sendetags, z.B. 04.04.2026 → <code>S2026E14</code>. Woche 1 ist die Woche mit dem 1. Januar. Hat der Titel schon eine Nummer, gilt diese. Gilt für neue Downloads.</p>
+                        <p class="field-desc">Für wöchentliche Sendungen ohne Nummer im Titel (z.B. <em>Kunst + Krempel</em>): Staffel = Jahr, Folge = Kalenderwoche des Sendetags, z.B. 04.04.2026 → <code>S2026E14</code>. Woche 1 ist die Woche mit dem 1. Januar. Hat der Titel schon eine Nummer, gilt diese. Wiederholungen (gleicher Titel, späterer Sendetag oder schon unter einer anderen Folge vorhanden) werden nicht geladen. Die Nummer dient nur der Sortierung und passt nicht immer zu TheTVDB – Episoden-Metadaten von TheTVDB/TMDB in der Bibliothek daher abschalten. Gilt für neue Downloads.</p>
                     </div>
                     <div v-if="!editedSub.Metadata.KeepOriginalTitle" class="field">
                         <label class="field-label">Aus dem Titel entfernen</label>
