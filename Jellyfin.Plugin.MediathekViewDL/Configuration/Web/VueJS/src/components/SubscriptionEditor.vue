@@ -115,6 +115,7 @@ watch(() => props.subscription, (newVal) => {
         copy.Metadata.TitleRemovals = copy.Metadata.TitleRemovals ?? ''
         copy.Metadata.SaveThumbnail = copy.Metadata.SaveThumbnail ?? false
         copy.Metadata.ThreeDigitEpisodeNumbers = copy.Metadata.ThreeDigitEpisodeNumbers ?? false
+        copy.Metadata.SeasonEpisodeFromAirDate = copy.Metadata.SeasonEpisodeFromAirDate ?? false
         copy.Metadata.FileNameSuffix = copy.Metadata.FileNameSuffix ?? ''
         copy.Search.SkipWeekendBroadcasts = copy.Search.SkipWeekendBroadcasts ?? false
         copy.Accessibility.DownloadClearSpeech = copy.Accessibility.DownloadClearSpeech ?? false
@@ -603,6 +604,12 @@ function updateDate(target, field, value) {
                             <input v-model="editedSub.Metadata.ThreeDigitEpisodeNumbers" type="checkbox"> Episodennummer dreistellig
                         </label>
                         <p class="field-desc">Dateinamen mit <code>S2026E005</code> statt <code>S2026E05</code> – für Sendungen mit mehr als 99 Folgen pro Staffel.</p>
+                    </div>
+                    <div class="checkbox-field">
+                        <label>
+                            <input v-model="editedSub.Metadata.SeasonEpisodeFromAirDate" type="checkbox"> Staffel/Folge aus dem Sendedatum
+                        </label>
+                        <p class="field-desc">Für wöchentliche Sendungen ohne Nummer im Titel (z.B. <em>Kunst + Krempel</em>): Staffel = Jahr, Folge = Kalenderwoche des Sendetags, z.B. 04.04.2026 → <code>S2026E14</code>. Woche 1 ist die Woche mit dem 1. Januar. Hat der Titel schon eine Nummer, gilt diese. Gilt für neue Downloads.</p>
                     </div>
                     <div v-if="!editedSub.Metadata.KeepOriginalTitle" class="field">
                         <label class="field-label">Aus dem Titel entfernen</label>

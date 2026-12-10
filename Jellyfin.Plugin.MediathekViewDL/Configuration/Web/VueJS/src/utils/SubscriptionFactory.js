@@ -54,6 +54,7 @@ export const SubscriptionFactory = {
       // Per series, so never taken from the defaults.
       TitleRemovals: '',
       ThreeDigitEpisodeNumbers: false,
+      SeasonEpisodeFromAirDate: false,
       FileNameSuffix: ''
     },
     Accessibility: {

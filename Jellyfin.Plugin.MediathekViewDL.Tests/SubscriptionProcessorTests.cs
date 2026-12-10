@@ -189,6 +189,52 @@ namespace Jellyfin.Plugin.MediathekViewDL.Tests
             Assert.Equal("Wer setzt sich ins Eis? - Die Trödel-Show mit Horst Lichter", fileNameInfo?.Title);
         }
 
+        [Theory]
+        [InlineData(true, 2026, 14)]
+        [InlineData(false, null, null)]
+        public async Task GetJobsForSubscriptionAsync_ShouldNumberByAirDate_OnlyWhenEnabled(bool enabled, int? season, int? episode)
+        {
+            // Arrange: "Kunst + Krempel" of 04.04.2026, 19:30 German time - no numbering in the title.
+            var subscription = new Subscription
+            {
+                Name = "Kunst und Krempel",
+                Metadata = new MetadataSettings { CreateNfo = true, SeasonEpisodeFromAirDate = enabled }
+            };
+            var item = new ResultItem
+            {
+                Id = "kk",
+                Title = "Ungeliebte Teufelchen · Gemälde und mehr",
+                UrlVideo = "http://test.com/video.mp4",
+                Timestamp = new DateTimeOffset(2026, 4, 4, 17, 30, 0, TimeSpan.Zero).ToUnixTimeSeconds()
+            };
+            var resultChannels = new ResultChannels
+            {
+                Results = new Collection<ResultItem> { item },
+                QueryInfo = new QueryInfo { TotalResults = 1 }
+            };
+            _apiClientMock
+                .Setup(x => x.SearchAsync(It.IsAny<ApiQueryDto>(), It.IsAny<CancellationToken>()))
+                .ReturnsAsync(resultChannels.ToDto(new ApiQueryDto(), false));
+            _videoParserMock
+                .Setup(x => x.ParseVideoInfo(It.IsAny<string>(), It.IsAny<string>(), It.IsAny<string>()))
+                .Returns(() => new VideoInfo { Title = item.Title, Language = "deu", IsShow = false });
+            VideoInfo? fileNameInfo = null;
+            _fileNameBuilderServiceMock
+                .Setup(x => x.GenerateDownloadPaths(It.IsAny<VideoInfo>(), It.IsAny<Subscription>(), It.IsAny<DownloadContext>(), It.IsAny<FileType?>()))
+                .Callback((VideoInfo v, Subscription _, DownloadContext _, FileType? _) => fileNameInfo ??= v)
+                .Returns(new DownloadPaths { DirectoryPath = "/tmp", MainFilePath = "/tmp/video.mkv", NfoFilePath = "/tmp/video.nfo" });
+
+            // Act
+            var jobs = await _processor.GetJobsForSubscriptionAsync(subscription, false, CancellationToken.None);
+
+            // Assert
+            var job = Assert.Single(jobs);
+            Assert.Equal(season, fileNameInfo?.SeasonNumber);
+            Assert.Equal(episode, fileNameInfo?.EpisodeNumber);
+            Assert.Equal(season, job.NfoMetadata?.Season);
+            Assert.Equal(episode, job.NfoMetadata?.Episode);
+        }
+
         [Fact]
         public async Task GetJobsForSubscriptionAsync_ShouldNotDetectSecondaryAudio_WhenDisabled()
         {

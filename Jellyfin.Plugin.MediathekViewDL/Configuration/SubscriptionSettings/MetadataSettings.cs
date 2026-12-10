@@ -86,6 +86,13 @@ public record MetadataSettings
     public bool ThreeDigitEpisodeNumbers { get; init; }
 
     /// <summary>
+    /// Gets a value indicating whether items whose title carries no season/episode numbering are
+    /// numbered by their broadcast day: season = calendar year, episode = week of that year
+    /// ("S2026E14" for 04.04.2026). For weekly shows such as "Kunst + Krempel".
+    /// </summary>
+    public bool SeasonEpisodeFromAirDate { get; init; }
+
+    /// <summary>
     /// Gets fixed text appended to the title in file names only, never in the NFO title - e.g.
     /// " - Die Trödel-Show mit Horst Lichter", so that every file name ends the same way. Not
     /// appended when the title already ends with it. Empty = nothing appended.

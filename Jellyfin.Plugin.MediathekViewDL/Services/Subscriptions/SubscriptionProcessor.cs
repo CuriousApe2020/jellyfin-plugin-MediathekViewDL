@@ -304,6 +304,18 @@ public class SubscriptionProcessor : ISubscriptionProcessor
                 }
             }
 
+            // Weekly shows without any numbering in the title (e.g. "Kunst + Krempel"): season =
+            // year, episode = week of the year of the German broadcast day.
+            if (tempVideoInfo is { HasSeasonEpisodeNumbering: false, IsTrailer: false, IsInterview: false }
+                && subscription.Metadata.SeasonEpisodeFromAirDate)
+            {
+                var (airSeason, airEpisode) = AirDateEpisodeNumber.FromAirDay(EpisodeAirDate.ToGermanDate(item.Timestamp.UtcDateTime));
+                tempVideoInfo.SeasonNumber = airSeason;
+                tempVideoInfo.EpisodeNumber = airEpisode;
+                tempVideoInfo.AbsoluteEpisodeNumber = null;
+                tempVideoInfo.IsShow = true;
+            }
+
             await SetOvLanguageIfSetAsync(subscription, tempVideoInfo, item, cancellationToken).ConfigureAwait(false);
 
             if (tempVideoInfo != null && (subscription.Metadata.AppendDateToTitle || subscription.Metadata.AppendTimeToTitle))
