@@ -59,6 +59,7 @@ public class UndefinedAudioLanguageBackfill : IUndefinedAudioLanguageBackfill
         }
 
         var updated = 0;
+        var removed = 0;
         foreach (var source in candidates)
         {
             cancellationToken.ThrowIfCancellationRequested();
@@ -66,10 +67,24 @@ public class UndefinedAudioLanguageBackfill : IUndefinedAudioLanguageBackfill
             var destination = source[..^UndefinedSuffix.Length] + "." + language + ".mka";
             if (File.Exists(destination))
             {
-                // The track already exists in the real language - this is a leftover from an earlier
-                // run. Leave it alone rather than silently deleting a file the user still has.
-                _logger.LogInformation(
-                    "Leaving '{Source}' as is: '{Destination}' already exists.",
+                // The track already exists in the real language - a leftover from an earlier run,
+                // which Jellyfin lists as a second, "undetermined" track. Of the same length it is the
+                // same version: the subscription says its original version is in this language.
+                if (await IsSameLengthAsync(source, destination, cancellationToken).ConfigureAwait(false))
+                {
+                    File.Delete(source);
+                    removed++;
+                    _logger.LogInformation(
+                        "Removed '{Source}': the same track is already there as '{Destination}'.",
+                        source,
+                        destination);
+                    continue;
+                }
+
+                // Of another length (or not measurable) it may be something else: left alone rather
+                // than deleting a file the user still has. Debug only - this comes up on every run.
+                _logger.LogDebug(
+                    "Leaving '{Source}' as is: '{Destination}' already exists and is not of the same length.",
                     source,
                     destination);
                 continue;
@@ -90,7 +105,18 @@ public class UndefinedAudioLanguageBackfill : IUndefinedAudioLanguageBackfill
                 directory);
         }
 
-        return updated;
+        // Removed files count too: the caller then knows the library changed under the scanner.
+        return updated + removed;
+    }
+
+    /// <summary>
+    /// Tells whether two audio files last equally long, within a second.
+    /// </summary>
+    private async Task<bool> IsSameLengthAsync(string first, string second, CancellationToken cancellationToken)
+    {
+        var a = await _ffmpegService.GetMediaInfoAsync(first, cancellationToken).ConfigureAwait(false);
+        var b = await _ffmpegService.GetMediaInfoAsync(second, cancellationToken).ConfigureAwait(false);
+        return a?.Duration is { } da && b?.Duration is { } db && da > TimeSpan.Zero && Math.Abs((da - db).TotalSeconds) <= 1.0;
     }
 
     /// <inheritdoc/>

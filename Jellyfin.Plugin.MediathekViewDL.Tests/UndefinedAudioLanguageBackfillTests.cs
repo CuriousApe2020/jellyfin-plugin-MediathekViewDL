@@ -91,6 +91,32 @@ public class UndefinedAudioLanguageBackfillTests : IDisposable
         Assert.Equal("older track", await File.ReadAllTextAsync(existing));
     }
 
+    [Theory]
+    [InlineData(2700.0, 2700.4, true)]
+    [InlineData(2700.0, 2710.0, false)]
+    public async Task BackfillAsync_ShouldRemoveTheUndeterminedTrack_OnlyWhenTheNamedOneIsOfTheSameLength(double undSeconds, double engSeconds, bool removed)
+    {
+        // Arrange
+        var source = Path.Combine(_directory, "Folge.und.mka");
+        var existing = Path.Combine(_directory, "Folge.eng.mka");
+        await File.WriteAllTextAsync(source, "audio");
+        await File.WriteAllTextAsync(existing, "named track");
+        _ffmpegServiceMock
+            .Setup(x => x.GetMediaInfoAsync(source, It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new Jellyfin.Plugin.MediathekViewDL.Services.Library.LocalMediaInfo { FilePath = source, Duration = TimeSpan.FromSeconds(undSeconds) });
+        _ffmpegServiceMock
+            .Setup(x => x.GetMediaInfoAsync(existing, It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new Jellyfin.Plugin.MediathekViewDL.Services.Library.LocalMediaInfo { FilePath = existing, Duration = TimeSpan.FromSeconds(engSeconds) });
+
+        // Act
+        var changed = await _backfill.BackfillAsync(_directory, "eng", recursive: true, CancellationToken.None);
+
+        // Assert
+        Assert.Equal(removed ? 1 : 0, changed);
+        Assert.Equal(!removed, File.Exists(source));
+        Assert.Equal("named track", await File.ReadAllTextAsync(existing));
+    }
+
     [Fact]
     public async Task BackfillAsync_ShouldKeepTheOriginal_WhenFfmpegFails()
     {

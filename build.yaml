@@ -1,7 +1,7 @@
 ---
 name: "CuriousApes-MediathekView-Downloader"
 guid: "b24a1e41-befb-455c-8417-69b89f25c335"
-version: "0.0.0.57"
+version: "0.0.0.58"
 targetAbi: "12.0.0.0"
 framework: "net10.0"
 overview: "Sucht und lädt Inhalte aus den Mediatheken über die MediathekViewWeb-API. Community-Fork mit zusätzlichen Funktionen (Nebenspur-Erkennung, Originalversion-Sprachauflösung, Sender-übergreifende Tonspur-Gruppierung)."
@@ -18,6 +18,13 @@ artifacts:
 - "MediathekView.Api.CuriousApe2020Fork.dll"
 
 changelog: >
+  Aufgeraeumt: lag neben einer Tonspur "Titel.eng.mka" noch dieselbe Spur als
+  "Titel.und.mka" (aus der Zeit, bevor die Sprache bekannt war), blieb sie
+  liegen - Jellyfin zeigte eine zweite, "unbestimmte" Tonspur, und das Log
+  meldete sie bei jedem Lauf. Ist sie gleich lang, wird sie jetzt entfernt;
+  sonst bleibt sie, ohne Meldung im Log.
+
+  Zuvor in 0.0.0.57:
   Fehlerbehebung: "Audiodeskription/klare Sprache an vorhandene Folgen
   anhaengen" hat nie gewirkt - die Duplikaterkennung hielt die Spur fuer
   die schon vorhandene deutsche Folge (gleiche Nummer, gleiche Sprache) und
