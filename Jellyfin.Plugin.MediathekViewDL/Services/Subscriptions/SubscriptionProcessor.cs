@@ -192,9 +192,18 @@ public class SubscriptionProcessor : ISubscriptionProcessor
         }
 
         var subscriptionBaseDir = _fileNameBuilderService.GetSubscriptionBaseDirectory(subscription, DownloadContext.Subscription);
-        return string.IsNullOrWhiteSpace(subscriptionBaseDir)
-            ? null
-            : _localMediaScanner.ScanDirectory(subscriptionBaseDir, subscription.Name);
+        if (string.IsNullOrWhiteSpace(subscriptionBaseDir))
+        {
+            return null;
+        }
+
+        var cache = _localMediaScanner.ScanDirectory(subscriptionBaseDir, subscription.Name);
+        if (subscription.Download.DetectDuplicatesByAirDate && cache is not null && cache.AiredDates is null)
+        {
+            cache.AiredDates = LocalAiredDates.Scan(subscriptionBaseDir);
+        }
+
+        return cache;
     }
 
     /// <summary>
@@ -1387,7 +1396,49 @@ public class SubscriptionProcessor : ISubscriptionProcessor
             return false;
         }
 
+        // Reruns come back with new ids, often new numbers and titles - but the day they were first
+        // broadcast stays the same. An episode from that day on disk makes the item a duplicate.
+        var airedDates = subscription.Download.DetectDuplicatesByAirDate ? localEpisodeCache?.AiredDates : null;
+        DateOnly? broadcastDay = airedDates is null ? null : BroadcastDate.OfItem(item);
+        if (airedDates is not null && broadcastDay.HasValue && airedDates.TryGetByDate(broadcastDay.Value, out var sameDayPath))
+        {
+            _logger.LogInformation(
+                "Skipping item '{Title}' (ID: {Id}): the broadcast from {Day} is already on disk as '{LocalPath}'.",
+                item.Title,
+                item.Id,
+                broadcastDay.Value.ToString("dd.MM.yyyy", CultureInfo.InvariantCulture),
+                sameDayPath);
+            if (!await _downloadHistoryRepository.ExistsByItemIdAndSubscriptionIdAsync(item.Id, subscription.Id).ConfigureAwait(false))
+            {
+                await _downloadHistoryRepository.AddAsync(string.Empty, item.Id, subscription.Id, sameDayPath, item.Title, tempVideoInfo.Language).ConfigureAwait(false);
+            }
+
+            return false;
+        }
+
         var localMatch = localEpisodeCache == null ? null : FindLocalDuplicate(tempVideoInfo, subscription, localEpisodeCache);
+
+        // The same number on disk, but an episode from another day: the broadcaster numbers reruns
+        // differently from the library (e.g. after renumbering by another source). Not a duplicate -
+        // unless the item would write that very file.
+        if (localMatch is { OnDisk: true } numbered
+            && airedDates is not null
+            && broadcastDay.HasValue
+            && airedDates.TryGetDateOf(numbered.Path, out var numberedDay)
+            && numberedDay != broadcastDay.Value
+            && !string.Equals(_fileNameBuilderService.GenerateDownloadPaths(tempVideoInfo, subscription, DownloadContext.Subscription)?.MainFilePath, numbered.Path, StringComparison.OrdinalIgnoreCase))
+        {
+            _logger.LogInformation(
+                "Not treating '{Title}' (from {Day}) as a duplicate of '{LocalPath}' (from {LocalDay}) despite the same number S{Season}E{Episode}.",
+                item.Title,
+                broadcastDay.Value.ToString("dd.MM.yyyy", CultureInfo.InvariantCulture),
+                numbered.Path,
+                numberedDay.ToString("dd.MM.yyyy", CultureInfo.InvariantCulture),
+                tempVideoInfo.SeasonNumber,
+                tempVideoInfo.EpisodeNumber);
+            localMatch = null;
+        }
+
         if (localMatch is { OnDisk: false } claimed)
         {
             // Something earlier in this run is already going to write that file - most often the
@@ -1493,6 +1544,13 @@ public class SubscriptionProcessor : ISubscriptionProcessor
                 _logger.LogDebug("Skipping item '{Title}' because it is a generic extra and SaveGenericExtras is disabled.", item.Title);
                 return false;
             }
+        }
+
+        // The day is taken from here on: a second rerun of the same episode later in this run (or
+        // in another subscription on the same folder) is a duplicate of this one.
+        if (airedDates is not null && broadcastDay.HasValue)
+        {
+            airedDates.Add(broadcastDay.Value, _fileNameBuilderService.GenerateDownloadPaths(tempVideoInfo, subscription, DownloadContext.Subscription)?.MainFilePath ?? item.Id);
         }
 
         return true;

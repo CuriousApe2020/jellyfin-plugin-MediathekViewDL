@@ -26,6 +26,13 @@ changelog: >
   verfuegbar ist" jetzt unter "Suche" statt unter "Barrierefreiheit" -
   wie im Abo selbst.
 
+  Zuvor in 0.0.0.54:
+  Neu im Abo (Download): "Duplikate auch am Sendedatum erkennen" - fuer
+  Sendungen, deren Wiederholungen mit neuer Nummer oder neuem Titel
+  zurueckkommen. Liegt schon eine Folge vom selben urspruenglichen
+  Sendetag im Ordner, wird die Wiederholung nicht geladen; fehlt sie, wird
+  sie geladen, auch wenn eine andere Folge dieselbe Nummer traegt.
+
   Zuvor in 0.0.0.51:
   Fehlerbehebungen beim Vorschaubild: Ein Abbruch oder ein unerwarteter
   Fehler beim Abruf des Bildes konnte die NFO einer fertig geladenen Folge
