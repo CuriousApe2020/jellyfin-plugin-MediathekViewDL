@@ -43,7 +43,7 @@ public sealed class QualityUpgradeServiceTests : IDisposable
     private readonly Mock<IArdSubtitleTrackReader> _ardReaderMock = new();
     private readonly QualityUpgradeRejections _rejections = new(TimeProvider.System);
     private readonly QualityUpgradeService _service;
-    private readonly Subscription _subscription;
+    private Subscription _subscription;
     private string _oldVideoTracks = "0,video\n1,audio,deu\n";
 
     public QualityUpgradeServiceTests()
@@ -405,6 +405,55 @@ public sealed class QualityUpgradeServiceTests : IDisposable
         // Assert
         Assert.True(job.VersionUpgrade!.ReplaceOld);
         Assert.Contains(Path.Combine(_directory, "Bond.deu.sdh.vtt"), job.VersionUpgrade.OldFiles);
+    }
+
+    [Fact]
+    public async Task BuildUpgradeJobsAsync_ShouldReplaceTheOld_WhenTheNewVersionBringsAnySubtitleInThatLanguage()
+    {
+        // Arrange: a plain German subtitle from before the history; the new version brings German
+        // subtitles for the hard of hearing.
+        File.WriteAllText(Path.Combine(_directory, "Bond.deu.vtt"), "WEBVTT");
+        SetProbe(Hd, 1080, _length + TimeSpan.FromSeconds(2));
+
+        // Act
+        var job = Assert.Single(await Run(Bond("https://utstreaming.zdf.de/F1_hoh_deu_Bond.xml")));
+
+        // Assert
+        Assert.True(job.VersionUpgrade!.ReplaceOld);
+        Assert.Contains(Path.Combine(_directory, "Bond.deu.vtt"), job.VersionUpgrade.OldFiles);
+    }
+
+    [Theory]
+    [InlineData("Bond.srt")]
+    [InlineData("Bond.deu.forced.vtt")]
+    public async Task BuildUpgradeJobsAsync_ShouldKeepBoth_WhenAnOldSubtitleIsNotCovered(string subtitle)
+    {
+        // Arrange: no language named, or forced subtitles - nothing in the new version stands in for them.
+        File.WriteAllText(Path.Combine(_directory, subtitle), "subtitle");
+        SetProbe(Hd, 1080, _length + TimeSpan.FromSeconds(2));
+
+        // Act
+        var job = Assert.Single(await Run(Bond("https://utstreaming.zdf.de/F1_hoh_deu_Bond.xml")));
+
+        // Assert
+        Assert.False(job.VersionUpgrade!.ReplaceOld);
+        Assert.DoesNotContain(Path.Combine(_directory, subtitle), job.VersionUpgrade.OldFiles);
+    }
+
+    [Fact]
+    public async Task BuildUpgradeJobsAsync_ShouldReplaceTheOldAndDropItsSubtitle_WhenTheSubscriptionAllowsIt()
+    {
+        // Arrange
+        _subscription = new Subscription { Id = _subscription.Id, Name = "Filme", Download = new DownloadSettings { UpgradeQuality = true, ReplaceDespiteLostSubtitles = true } };
+        File.WriteAllText(Path.Combine(_directory, "Bond.srt"), "subtitle");
+        SetProbe(Hd, 1080, _length + TimeSpan.FromSeconds(2));
+
+        // Act
+        var job = Assert.Single(await Run(Bond("https://utstreaming.zdf.de/F1_hoh_deu_Bond.xml")));
+
+        // Assert: replaced; the subtitle goes with the old version instead of ending up next to the new one.
+        Assert.True(job.VersionUpgrade!.ReplaceOld);
+        Assert.Contains(Path.Combine(_directory, "Bond.srt"), job.VersionUpgrade.OldFiles);
     }
 
     [Fact]

@@ -69,6 +69,7 @@ const defSelectionOrder = ref('HighestToLowest')
 const defStrictResolution = ref(false)
 const defSkipVideoQualityProbing = ref(true)
 const defUpgradeQuality = ref(false)
+const defReplaceDespiteLostSubtitles = ref(false)
 
 // Download quality dropdown options (heights are stored as int on the backend).
 const heightOptions = [
@@ -242,6 +243,7 @@ async function loadConfig() {
     defStrictResolution.value = defDl.StrictResolution ?? false
     defSkipVideoQualityProbing.value = defDl.SkipVideoQualityProbing ?? true
     defUpgradeQuality.value = defDl.UpgradeQuality ?? false
+    defReplaceDespiteLostSubtitles.value = defDl.ReplaceDespiteLostSubtitles ?? false
 
     defEnforceSeries.value = defSeries.EnforceSeriesParsing ?? false
     defExcludeSeries.value = defSeries.ExcludeSeries ?? false
@@ -350,7 +352,8 @@ async function saveConfig() {
         SelectionOrder: defSelectionOrder.value,
         StrictResolution: defStrictResolution.value,
         SkipVideoQualityProbing: defSkipVideoQualityProbing.value,
-        UpgradeQuality: defUpgradeQuality.value
+        UpgradeQuality: defUpgradeQuality.value,
+        ReplaceDespiteLostSubtitles: defReplaceDespiteLostSubtitles.value
       },
       SeriesSettings: {
         EnforceSeriesParsing: defEnforceSeries.value,
@@ -867,6 +870,12 @@ onMounted(() => {
           <div class="checkbox-field">
             <label><input v-model="defUpgradeQuality" type="checkbox"> Qualität automatisch verbessern</label>
             <p class="field-desc">Ist eine Folge nur in schlechterer Qualität angekommen (z.B. weil die HD-Datei des Senders gerade nicht erreichbar war), wird sie ersetzt, sobald eine höher aufgelöste Fassung erreichbar ist. <b>Gleich lang</b> (höchstens 1 Bild Unterschied): Video und Tonspuren werden ersetzt, Untertitel und Eingebettetes bleiben. <b>Andere Länge</b>: die bessere Fassung kommt als neue Version (<code>Film - 1080p.mkv</code>) mit allen Sprachen, jede neu synchronisiert, und ersetzt die alte, wenn alles mitkam. Fehlt eine Sprache oder liegt Fremdes daneben (eigene Untertitel, selbst eingebaute Spuren), bleiben beide Versionen. Versetzte Tonspur-Dateien (<code>.eng.mka</code>) werden dabei repariert. Nur bei "Höchste zuerst", nicht bei .strm-Dateien.</p>
+          </div>
+          <div v-if="defUpgradeQuality" class="sub-options">
+          <div class="checkbox-field">
+            <label><input v-model="defReplaceDespiteLostSubtitles" type="checkbox"> Bessere Fassung ersetzt die alte auch, wenn alte Untertitel verloren gehen</label>
+            <p class="field-desc">Ist die bessere Fassung anders lang, bleiben normalerweise beide Versionen, wenn alte Untertitel nicht neu geladen werden können (selbst hinzugefügte oder in das Video eingebaute, für deren Sprache die neue Fassung keinen Untertitel mitbringt). Mit diesem Haken ersetzt die bessere Fassung die alte trotzdem; solche Untertitel werden gelöscht - zur neuen Fassung würden sie zeitlich ohnehin nicht passen. Tonspuren werden nie aufgegeben: Kann eine Sprache nicht mitkommen, bleiben weiterhin beide Versionen.</p>
+          </div>
           </div>
 
           <div class="sub-section-title">Serien</div>
