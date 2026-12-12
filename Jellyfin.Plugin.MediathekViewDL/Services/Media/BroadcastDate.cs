@@ -59,10 +59,14 @@ public static partial class BroadcastDate
             return null;
         }
 
-        var named = NamedMonthDate().Match(text);
-        if (named.Success && _months.TryGetValue(named.Groups["month"].Value, out var month))
+        // Every match, not only the first: in "3. Liga 2024 vom 5. Mai 2024" the first names no month.
+        foreach (Match named in NamedMonthDate().Matches(text))
         {
-            return Create(named.Groups["year"].Value, month, named.Groups["day"].Value);
+            if (_months.TryGetValue(named.Groups["month"].Value, out var month)
+                && Create(named.Groups["year"].Value, month, named.Groups["day"].Value) is DateOnly date)
+            {
+                return date;
+            }
         }
 
         var numeric = NumericDate().Match(text);
