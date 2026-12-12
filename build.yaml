@@ -1,7 +1,7 @@
 ---
 name: "CuriousApes-MediathekView-Downloader"
 guid: "b24a1e41-befb-455c-8417-69b89f25c335"
-version: "0.0.0.64"
+version: "0.0.0.65"
 targetAbi: "12.0.0.0"
 framework: "net10.0"
 overview: "Sucht und lädt Inhalte aus den Mediatheken über die MediathekViewWeb-API. Community-Fork mit zusätzlichen Funktionen (Nebenspur-Erkennung, Originalversion-Sprachauflösung, Sender-übergreifende Tonspur-Gruppierung)."
@@ -18,6 +18,13 @@ artifacts:
 - "MediathekView.Api.CuriousApe2020Fork.dll"
 
 changelog: >
+  Abgesichert: eine liegengebliebene "Titel.und.mka" neben einer gleich
+  langen "Titel.eng.mka" wird nur noch entfernt, wenn beide laut Verlauf
+  aus derselben Sendung stammen. Verschiedene Sprachfassungen eines Films
+  sind gleich lang - die Laenge allein konnte z.B. eine franzoesische
+  Originalfassung fuer eine Kopie der englischen halten.
+
+  Zuvor in 0.0.0.64:
   Fehlerbehebung: ersetzte ein deutsches Video ein fremdsprachiges und
   scheiterte dabei nur ein Untertitel, blieb das alte Video liegen - und
   weil das deutsche Video dann schon da war, wurde es auch spaeter nie
