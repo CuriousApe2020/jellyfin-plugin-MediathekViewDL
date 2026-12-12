@@ -174,6 +174,32 @@ public class LocalEpisodeCache
     }
 
     /// <summary>
+    /// The language of the episode's video file itself (not of the tracks next to it).
+    /// </summary>
+    /// <param name="videoInfo">The video info identifying the episode.</param>
+    /// <returns>The language, or null when no video of the episode is on disk.</returns>
+    public string? GetEpisodeVideoLanguage(VideoInfo? videoInfo)
+    {
+        if (videoInfo == null)
+        {
+            return null;
+        }
+
+        EpisodeVariants? variants = null;
+        if (videoInfo.SeasonNumber.HasValue && videoInfo.EpisodeNumber.HasValue)
+        {
+            _seasonEpisodeVariants.TryGetValue((videoInfo.SeasonNumber.Value, videoInfo.EpisodeNumber.Value), out variants);
+        }
+
+        if (variants == null && videoInfo.AbsoluteEpisodeNumber.HasValue)
+        {
+            _absoluteEpisodeVariants.TryGetValue(videoInfo.AbsoluteEpisodeNumber.Value, out variants);
+        }
+
+        return variants?.VideoFilePath == null ? null : variants.VideoLanguage;
+    }
+
+    /// <summary>
     /// Finds an existing local video for the episode described by <paramref name="videoInfo"/>
     /// regardless of language, so a newly found audio variant can be attached to it instead of
     /// being downloaded as a second, near-duplicate video.
@@ -334,6 +360,7 @@ public class LocalEpisodeCache
         if (!isSidecarAudio && variants.VideoFilePath == null)
         {
             variants.VideoFilePath = filePath;
+            variants.VideoLanguage = language;
         }
     }
 
@@ -344,6 +371,8 @@ public class LocalEpisodeCache
     private sealed class EpisodeVariants
     {
         public string? VideoFilePath { get; set; }
+
+        public string? VideoLanguage { get; set; }
 
         public HashSet<string> Languages { get; } = new(StringComparer.OrdinalIgnoreCase);
     }

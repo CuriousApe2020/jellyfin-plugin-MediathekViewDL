@@ -149,6 +149,27 @@ public class LocalAiredDatesTests : IDisposable
     }
 
     [Fact]
+    public void Scan_ShouldFallBackToDateAdded_OnlyInNfosThePluginWrote()
+    {
+        // Arrange: an episode from before "aired" was written (14:05 UTC = 15:05 German time), and
+        // an NFO from elsewhere whose "dateadded" is just when the file arrived.
+        var season = Path.Combine(_directory, "Staffel 2024");
+        File.WriteAllText(
+            Path.Combine(season, "S2026E227 - Ein Unikat.nfo"),
+            "<episodedetails><title>Ein Unikat</title><dateadded>2026-12-09 14:05:00</dateadded><uniqueid type=\"MediathekView\">abc</uniqueid></episodedetails>");
+        File.WriteAllText(
+            Path.Combine(season, "S2026E100 - Fremd.nfo"),
+            "<episodedetails><title>Fremd</title><dateadded>2026-12-01 10:00:00</dateadded></episodedetails>");
+
+        // Act
+        var dates = LocalAiredDates.Scan(_directory);
+
+        // Assert
+        Assert.True(dates.TryGetByDate(new DateOnly(2026, 12, 9), out _));
+        Assert.False(dates.TryGetByDate(new DateOnly(2026, 12, 1), out _));
+    }
+
+    [Fact]
     public void Scan_ShouldReturnEmpty_ForMissingDirectory()
     {
         // Arrange / Act

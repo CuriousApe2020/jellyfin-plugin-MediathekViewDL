@@ -19,9 +19,12 @@ public interface IUndefinedAudioLanguageBackfill
     /// <param name="languageCode">The language to fill in.</param>
     /// <param name="recursive">Whether to include subdirectories - true for a subscription's own
     /// folder, false for the single folder a manual download landed in.</param>
+    /// <param name="sourceOfFile">Which search result each file came from (path to item id), from the
+    /// download history; null when unknown. A leftover "*.und.mka" next to the same track in the real
+    /// language is only removed when both came from the same result.</param>
     /// <param name="cancellationToken">The cancellation token.</param>
-    /// <returns>The number of files that were updated.</returns>
-    Task<int> BackfillAsync(string? directory, string? languageCode, bool recursive, CancellationToken cancellationToken);
+    /// <returns>The number of files that were updated or removed.</returns>
+    Task<int> BackfillAsync(string? directory, string? languageCode, bool recursive, IReadOnlyDictionary<string, string>? sourceOfFile, CancellationToken cancellationToken);
 
     /// <summary>
     /// Fills in the language of the "und" audio track sitting next to one specific video, now that

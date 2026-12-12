@@ -1,7 +1,7 @@
 ---
 name: "CuriousApes-MediathekView-Downloader"
 guid: "b24a1e41-befb-455c-8417-69b89f25c335"
-version: "0.0.0.61"
+version: "0.0.0.66"
 targetAbi: "12.0.0.0"
 framework: "net10.0"
 overview: "Sucht und lädt Inhalte aus den Mediatheken über die MediathekViewWeb-API. Community-Fork mit zusätzlichen Funktionen (Nebenspur-Erkennung, Originalversion-Sprachauflösung, Sender-übergreifende Tonspur-Gruppierung)."
@@ -23,8 +23,58 @@ changelog: >
   Rares vom 20. April 2024 ... (S2023/E10)"), die Video-Adresse nennt aber
   die Erstausstrahlung (230117_1505_...). Jetzt hat die Adresse Vorrang, und
   eine Folge gilt als Duplikat, wenn eines der beiden Daten schon in der
-  Bibliothek ist. Vorher haette das Plugin solche Folgen trotz gleicher
-  Nummer erneut geladen.
+  Bibliothek ist. Vorher wurden solche Folgen trotz gleicher Nummer erneut
+  geladen.
+
+  Zuvor in 0.0.0.65:
+  Abgesichert: eine liegengebliebene "Titel.und.mka" neben einer gleich
+  langen "Titel.eng.mka" wird nur noch entfernt, wenn beide laut Verlauf
+  aus derselben Sendung stammen. Verschiedene Sprachfassungen eines Films
+  sind gleich lang - die Laenge allein konnte z.B. eine franzoesische
+  Originalfassung fuer eine Kopie der englischen halten.
+
+  Zuvor in 0.0.0.64:
+  Fehlerbehebung: ersetzte ein deutsches Video ein fremdsprachiges und
+  scheiterte dabei nur ein Untertitel, blieb das alte Video liegen - und
+  weil das deutsche Video dann schon da war, wurde es auch spaeter nie
+  entfernt (die Sprache stand doppelt in der Bibliothek). Jetzt zaehlt
+  nur, dass das deutsche Video und der uebernommene Ton angekommen sind.
+
+  Zuvor in 0.0.0.63:
+  Geaendert: bei einer besseren Fassung anderer Laenge gilt ein alter
+  Untertitel, den das Plugin nicht kennt, als abgedeckt, wenn die neue
+  Fassung irgendeinen Untertitel in seiner Sprache mitbringt (z.B.
+  ".deu.vtt" durch ".deu.sdh.vtt") - dann wird die alte ersetzt statt
+  beide zu behalten. Erzwungene Untertitel zaehlen nur durch erzwungene.
+  Neu im Abo (Download, unter "Qualitaet automatisch verbessern"):
+  "Bessere Fassung ersetzt die alte auch, wenn alte Untertitel verloren
+  gehen" - auch Untertitel ohne Sprachangabe (".srt") oder im Video
+  eingebaute halten die alte Fassung dann nicht mehr fest; sie werden
+  geloescht. Fehlt eine Tonspur-Sprache, bleiben weiterhin beide.
+
+  Zuvor in 0.0.0.62:
+  Neu im Abo (Download): "TTML-Untertitel weglassen, wenn es sie auch als
+  WebVTT gibt", standardmaessig an. ZDF, ARD und KiKA bieten denselben
+  Untertitel als .ttml und .vtt an; Jellyfin kann nur WebVTT anzeigen, die
+  .ttml war ueberfluessig. Die WebVTT-Adresse wird vorher geprueft - gibt
+  es sie nicht, wird die .ttml wie bisher geladen.
+
+  Zuvor in 0.0.0.60:
+  Geaendert: "Sprachfassungen nachtraeglich hinzufuegen" - liegt eine Folge
+  oder ein Film nur in einer anderen Sprache vor (z.B. "Titel.eng.mkv") und
+  taucht die deutsche Fassung auf, wird nicht mehr nur deren Ton daneben
+  gelegt: das deutsche Video wird geladen und ersetzt das alte, dessen Ton
+  aus der vorhandenen Datei (ohne erneuten Download) synchron eingebaut
+  wird. Doppelte Tonspuren daneben verschwinden, Untertitel und
+  Vorschaubild ziehen mit um. Ist die alte Fassung anders geschnitten,
+  bleibt sie als "Titel - Englisch.mkv" daneben. Bei einem Fehler bleibt
+  das alte Video unangetastet.
+
+  Zuvor in 0.0.0.59:
+  "Duplikate auch am Sendedatum erkennen" kennt jetzt auch Folgen, die vor
+  0.0.0.49 geladen wurden: deren NFO hat noch kein "aired", aber das
+  Plugin hat die Sendezeit in "dateadded" geschrieben. Wiederholungen
+  solcher Folgen werden damit ebenfalls erkannt.
 
   Zuvor in 0.0.0.58:
   Aufgeraeumt: lag neben einer Tonspur "Titel.eng.mka" noch dieselbe Spur als

@@ -110,6 +110,7 @@ watch(() => props.subscription, (newVal) => {
         copy.Download.AudioLanguageMode = toEnumValue(copy.Download.AudioLanguageMode, AUDIO_LANGUAGE_MODE, 0)
         copy.Download.SubtitleLanguageMode = toEnumValue(copy.Download.SubtitleLanguageMode, SUBTITLE_LANGUAGE_MODE, 0)
         copy.Download.AdditionalSubtitleLanguages = copy.Download.AdditionalSubtitleLanguages ?? ''
+        copy.Download.SkipTtmlSubtitles = copy.Download.SkipTtmlSubtitles ?? true
         copy.Metadata.UndefinedOriginalVersionHandling = toEnumValue(copy.Metadata.UndefinedOriginalVersionHandling, UNDEFINED_OV_HANDLING, 1)
         copy.Metadata.BackfillAudioLanguages = copy.Metadata.BackfillAudioLanguages ?? true
         copy.Metadata.TitleRemovals = copy.Metadata.TitleRemovals ?? ''
@@ -127,6 +128,7 @@ watch(() => props.subscription, (newVal) => {
         copy.Download.StrictResolution = copy.Download.StrictResolution ?? false
         copy.Download.SkipVideoQualityProbing = copy.Download.SkipVideoQualityProbing ?? true
         copy.Download.UpgradeQuality = copy.Download.UpgradeQuality ?? false
+        copy.Download.ReplaceDespiteLostSubtitles = copy.Download.ReplaceDespiteLostSubtitles ?? false
         editedSub.value = copy
         // Reset active tab when a new subscription is opened
         activeTab.value = 'basic'
@@ -456,6 +458,12 @@ function updateDate(target, field, value) {
                     </div>
                     <div class="checkbox-field">
                         <label>
+                            <input v-model="editedSub.Download.SkipTtmlSubtitles" type="checkbox"> TTML-Untertitel weglassen, wenn es sie auch als WebVTT gibt
+                        </label>
+                        <p class="field-desc">ZDF und andere Sender bieten denselben Untertitel oft in zwei Formaten an. Jellyfin kann TTML (<code>.ttml</code>) nicht anzeigen, nur WebVTT (<code>.vtt</code>) - die TTML-Datei wäre überflüssig. Gibt es einen Untertitel nur als TTML, wird er weiterhin geladen.</p>
+                    </div>
+                    <div class="checkbox-field">
+                        <label>
                             <input v-model="editedSub.Download.AlwaysCreateSubfolder" type="checkbox"> Unterordner für dieses Abo erstellen
                         </label>
                         <p class="field-desc">Erstellt immer einen Unterordner mit dem Namen des Abonnements, auch wenn es sich um Filme handelt und die globale Einstellung "Beim Film Downloads Ordner für das Thema erstellen" deaktiviert ist.</p>
@@ -520,6 +528,14 @@ function updateDate(target, field, value) {
                             <input v-model="editedSub.Download.UpgradeQuality" :disabled="editedSub.Download.UseStreamingUrlFiles" type="checkbox"> Qualität automatisch verbessern
                         </label>
                         <p class="field-desc">Ist eine Folge nur in schlechterer Qualität angekommen (z.B. weil die HD-Datei des Senders gerade nicht erreichbar war), wird sie ersetzt, sobald eine höher aufgelöste Fassung erreichbar ist. <b>Gleich lang</b> (höchstens 1 Bild Unterschied): Video und Tonspuren werden ersetzt, Untertitel und Eingebettetes bleiben. <b>Andere Länge</b>: die bessere Fassung kommt als neue Version (<code>Film - 1080p.mkv</code>) mit allen Sprachen, jede neu synchronisiert, und ersetzt die alte, wenn alles mitkam. Fehlt eine Sprache oder liegt Fremdes daneben (eigene Untertitel, selbst eingebaute Spuren), bleiben beide Versionen. Versetzte Tonspur-Dateien (<code>.eng.mka</code>) werden dabei repariert. Nur bei "Höchste zuerst", nicht bei .strm-Dateien.</p>
+                    </div>
+                    <div v-if="editedSub.Download.UpgradeQuality && !editedSub.Download.UseStreamingUrlFiles" class="sub-options">
+                    <div class="checkbox-field">
+                        <label>
+                            <input v-model="editedSub.Download.ReplaceDespiteLostSubtitles" type="checkbox"> Bessere Fassung ersetzt die alte auch, wenn alte Untertitel verloren gehen
+                        </label>
+                        <p class="field-desc">Ist die bessere Fassung anders lang, bleiben normalerweise beide Versionen, wenn alte Untertitel nicht neu geladen werden können (selbst hinzugefügte oder in das Video eingebaute, für deren Sprache die neue Fassung keinen Untertitel mitbringt). Mit diesem Haken ersetzt die bessere Fassung die alte trotzdem; solche Untertitel werden gelöscht - zur neuen Fassung würden sie zeitlich ohnehin nicht passen. Tonspuren werden nie aufgegeben: Kann eine Sprache nicht mitkommen, bleiben weiterhin beide Versionen.</p>
+                    </div>
                     </div>
                 </div>
 

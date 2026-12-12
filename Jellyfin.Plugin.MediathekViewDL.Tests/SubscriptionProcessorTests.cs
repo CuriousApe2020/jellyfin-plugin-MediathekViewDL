@@ -39,6 +39,7 @@ namespace Jellyfin.Plugin.MediathekViewDL.Tests
         private readonly Mock<IConfigurationProvider> _configurationProviderMock;
         private readonly Mock<IHlsSubtitleTrackReader> _subtitleTrackReaderMock = new();
         private readonly Mock<IArdSubtitleTrackReader> _ardSubtitleTrackReaderMock = new();
+        private readonly Mock<IUrlValidationService> _subtitleUrlValidationMock = CreateSubtitleUrlValidation();
         private readonly Mock<IQualityUpgradeService> _qualityUpgradeServiceMock = new();
         private readonly Mock<IDownloadQueueManager> _downloadQueueManagerMock;
         private readonly Mock<IOriginalVersionLanguageResolver> _originalVersionLanguageResolverMock;
@@ -93,7 +94,7 @@ namespace Jellyfin.Plugin.MediathekViewDL.Tests
                 _originalVersionLanguageResolverMock.Object,
                 _undefinedAudioLanguageBackfillMock.Object,
                 _qualitySelector,
-                new SubtitleJobBuilder(_subtitleTrackReaderMock.Object, _ardSubtitleTrackReaderMock.Object, Mock.Of<ILogger<SubtitleJobBuilder>>()),
+                new SubtitleJobBuilder(_subtitleTrackReaderMock.Object, _ardSubtitleTrackReaderMock.Object, _subtitleUrlValidationMock.Object, Mock.Of<ILogger<SubtitleJobBuilder>>()),
                 _qualityUpgradeServiceMock.Object
             );
         }
@@ -982,7 +983,7 @@ namespace Jellyfin.Plugin.MediathekViewDL.Tests
                 .Returns("/tmp/TestSub");
 
             _undefinedAudioLanguageBackfillMock
-                .Setup(x => x.BackfillAsync("/tmp/TestSub", "eng", true, It.IsAny<CancellationToken>()))
+                .Setup(x => x.BackfillAsync("/tmp/TestSub", "eng", true, It.IsAny<IReadOnlyDictionary<string, string>?>(), It.IsAny<CancellationToken>()))
                 .Callback(() => calls.Add("backfill"))
                 .ReturnsAsync(2);
 
@@ -1026,7 +1027,7 @@ namespace Jellyfin.Plugin.MediathekViewDL.Tests
                 .Returns("/tmp/TestSub");
 
             _undefinedAudioLanguageBackfillMock
-                .Setup(x => x.BackfillAsync(It.IsAny<string>(), It.IsAny<string>(), It.IsAny<bool>(), It.IsAny<CancellationToken>()))
+                .Setup(x => x.BackfillAsync(It.IsAny<string>(), It.IsAny<string>(), It.IsAny<bool>(), It.IsAny<IReadOnlyDictionary<string, string>?>(), It.IsAny<CancellationToken>()))
                 .ReturnsAsync(0);
 
             _localMediaScannerMock
@@ -1052,7 +1053,7 @@ namespace Jellyfin.Plugin.MediathekViewDL.Tests
         [Fact]
         public async Task GetJobsForSubscriptionAsync_ShouldAttachAudioToExistingEpisode_InsteadOfDownloadingASecondVideo()
         {
-            // Arrange: S01E01 is already on disk in English; the German variant of the same episode
+            // Arrange: S01E01 is already on disk in German; the English variant of the same episode
             // shows up in the search results. Without this feature that becomes a second video file
             // and Jellyfin shows the episode twice.
             var subscription = new Subscription
@@ -1075,13 +1076,13 @@ namespace Jellyfin.Plugin.MediathekViewDL.Tests
                 .ReturnsAsync(resultChannels.ToDto(new ApiQueryDto(), false));
 
             _videoParserMock.Setup(x => x.ParseVideoInfo(It.IsAny<string>(), It.IsAny<string>(), It.IsAny<string>()))
-                .Returns(new VideoInfo { Title = "Title", SeasonNumber = 1, EpisodeNumber = 1, Language = "deu" });
+                .Returns(new VideoInfo { Title = "Title", SeasonNumber = 1, EpisodeNumber = 1, Language = "eng" });
 
             _fileNameBuilderServiceMock.Setup(x => x.GetSubscriptionBaseDirectory(It.IsAny<Subscription>(), It.IsAny<DownloadContext>()))
                 .Returns("/tmp/TestSub");
 
             var localCache = new LocalEpisodeCache();
-            localCache.Add(1, 1, null, "/tmp/TestSub/S01E01 - Title.mkv", "eng");
+            localCache.Add(1, 1, null, "/tmp/TestSub/S01E01 - Title.mkv", "deu");
             _localMediaScannerMock.Setup(x => x.ScanDirectory("/tmp/TestSub", "TestSub")).Returns(localCache);
 
             // Act
@@ -1091,8 +1092,8 @@ namespace Jellyfin.Plugin.MediathekViewDL.Tests
             Assert.Single(jobs);
             var downloadItem = Assert.Single(jobs[0].DownloadItems);
             Assert.Equal(DownloadType.AudioExtraction, downloadItem.JobType);
-            Assert.Equal("/tmp/TestSub/S01E01 - Title.deu.mka", downloadItem.DestinationPath);
-            Assert.Equal("deu", downloadItem.Language);
+            Assert.Equal("/tmp/TestSub/S01E01 - Title.eng.mka", downloadItem.DestinationPath);
+            Assert.Equal("eng", downloadItem.Language);
         }
 
         [Theory]
@@ -1226,7 +1227,7 @@ namespace Jellyfin.Plugin.MediathekViewDL.Tests
         [Fact]
         public async Task GetJobsForSubscriptionAsync_ShouldNotReAttachAudio_WhenThatLanguageIsAlreadyPresent()
         {
-            // Arrange: an earlier run already attached the German track.
+            // Arrange: an earlier run already attached the English track.
             var subscription = new Subscription
             {
                 Name = "TestSub",
@@ -1247,14 +1248,14 @@ namespace Jellyfin.Plugin.MediathekViewDL.Tests
                 .ReturnsAsync(resultChannels.ToDto(new ApiQueryDto(), false));
 
             _videoParserMock.Setup(x => x.ParseVideoInfo(It.IsAny<string>(), It.IsAny<string>(), It.IsAny<string>()))
-                .Returns(new VideoInfo { Title = "Title", SeasonNumber = 1, EpisodeNumber = 1, Language = "deu" });
+                .Returns(new VideoInfo { Title = "Title", SeasonNumber = 1, EpisodeNumber = 1, Language = "eng" });
 
             _fileNameBuilderServiceMock.Setup(x => x.GetSubscriptionBaseDirectory(It.IsAny<Subscription>(), It.IsAny<DownloadContext>()))
                 .Returns("/tmp/TestSub");
 
             var localCache = new LocalEpisodeCache();
-            localCache.Add(1, 1, null, "/tmp/TestSub/S01E01 - Title.mkv", "eng");
-            localCache.Add(1, 1, null, "/tmp/TestSub/S01E01 - Title.deu.mka", "deu", isSidecarAudio: true);
+            localCache.Add(1, 1, null, "/tmp/TestSub/S01E01 - Title.mkv", "deu");
+            localCache.Add(1, 1, null, "/tmp/TestSub/S01E01 - Title.eng.mka", "eng", isSidecarAudio: true);
             _localMediaScannerMock.Setup(x => x.ScanDirectory("/tmp/TestSub", "TestSub")).Returns(localCache);
 
             // Act
@@ -1262,6 +1263,67 @@ namespace Jellyfin.Plugin.MediathekViewDL.Tests
 
             // Assert: the exact-language duplicate check already drops it - nothing to do.
             Assert.Empty(jobs);
+        }
+
+        [Fact]
+        public async Task GetJobsForSubscriptionAsync_ShouldDownloadTheGermanVideo_InPlaceOfAForeignOne_KeepingItsAudio()
+        {
+            // Arrange: S01E01 is on disk only in English; the German version shows up.
+            var dir = Path.Combine(Path.GetTempPath(), $"foreign_{Guid.NewGuid():N}");
+            Directory.CreateDirectory(dir);
+            var english = Path.Combine(dir, "S01E01 - Title.eng.mkv");
+            var german = Path.Combine(dir, "S01E01 - Title.mkv");
+            File.WriteAllText(english, "english");
+            try
+            {
+                var subscription = new Subscription
+                {
+                    Name = "TestSub",
+                    Download = new DownloadSettings { EnhancedDuplicateDetection = true, AddAudioToExistingEpisodes = true }
+                };
+                var item = new ResultItem { Id = "456", Title = "Title", UrlVideo = "http://test.com/video.mp4" };
+                var resultChannels = new ResultChannels
+                {
+                    Results = new Collection<ResultItem> { item },
+                    QueryInfo = new QueryInfo { TotalResults = 1 }
+                };
+                _apiClientMock.Setup(x => x.SearchAsync(It.IsAny<ApiQueryDto>(), It.IsAny<CancellationToken>()))
+                    .ReturnsAsync(resultChannels.ToDto(new ApiQueryDto(), false));
+                _videoParserMock.Setup(x => x.ParseVideoInfo(It.IsAny<string>(), It.IsAny<string>(), It.IsAny<string>()))
+                    .Returns(new VideoInfo { Title = "Title", SeasonNumber = 1, EpisodeNumber = 1, Language = "deu" });
+                _fileNameBuilderServiceMock.Setup(x => x.GetSubscriptionBaseDirectory(It.IsAny<Subscription>(), It.IsAny<DownloadContext>()))
+                    .Returns(dir);
+                _fileNameBuilderServiceMock
+                    .Setup(x => x.GenerateDownloadPaths(It.IsAny<VideoInfo>(), It.IsAny<Subscription>(), It.IsAny<DownloadContext>(), It.IsAny<FileType?>()))
+                    .Returns(new DownloadPaths { DirectoryPath = dir, MainFilePath = german, MainType = FileType.Video, NfoFilePath = Path.ChangeExtension(german, ".nfo") });
+                var localCache = new LocalEpisodeCache();
+                localCache.Add(1, 1, null, english, "eng");
+                _localMediaScannerMock.Setup(x => x.ScanDirectory(dir, "TestSub")).Returns(localCache);
+
+                // Act
+                var jobs = await _processor.GetJobsForSubscriptionAsync(subscription, false, CancellationToken.None);
+
+                // Assert: the German video, plus the English audio taken from the file on disk.
+                var job = Assert.Single(jobs);
+                Assert.Equal(english, job.ReplacesForeignVideo);
+                Assert.Collection(
+                    job.DownloadItems,
+                    video =>
+                    {
+                        Assert.Equal(DownloadType.FFmpegDownload, video.JobType);
+                        Assert.Equal(german, video.DestinationPath);
+                    },
+                    audio =>
+                    {
+                        Assert.Equal(DownloadType.AudioExtraction, audio.JobType);
+                        Assert.Equal(english, audio.SourceUrl);
+                        Assert.Equal("eng", audio.Language);
+                    });
+            }
+            finally
+            {
+                Directory.Delete(dir, recursive: true);
+            }
         }
 
         [Fact]
@@ -1999,6 +2061,14 @@ namespace Jellyfin.Plugin.MediathekViewDL.Tests
                 Times.Never());
         }
 
+        private static Mock<IUrlValidationService> CreateSubtitleUrlValidation()
+        {
+            // Every derived WebVTT address exists unless a test says otherwise.
+            var mock = new Mock<IUrlValidationService>();
+            mock.Setup(x => x.ValidateUrlAsync(It.IsAny<string>(), It.IsAny<CancellationToken>())).ReturnsAsync(true);
+            return mock;
+        }
+
         private void SetUpItemWithMediathekViewSubtitle(string subtitleUrl, string website)
         {
             var item = new ResultItem
@@ -2036,6 +2106,22 @@ namespace Jellyfin.Plugin.MediathekViewDL.Tests
                 "https://utstreaming.zdf.de/mtt/zdf/26/12/film/3/F1055381_hoh_deu_Film_080413.xml",
                 "https://www.zdf.de/filme/film-100.html");
             var subscription = new Subscription { Name = "Filme" };
+
+            // Act
+            var jobs = await _processor.GetJobsForSubscriptionAsync(subscription, true, CancellationToken.None);
+
+            // Assert: the TTML copy of the same subtitle is left out - Jellyfin cannot read it.
+            Assert.Equal(new[] { "/tmp/Film.deu.sdh.vtt" }, SubtitlePaths(jobs));
+        }
+
+        [Fact]
+        public async Task GetJobsForSubscriptionAsync_ShouldKeepTheTtmlCopy_WhenSwitchedOn()
+        {
+            // Arrange
+            SetUpItemWithMediathekViewSubtitle(
+                "https://utstreaming.zdf.de/mtt/zdf/26/12/film/3/F1055381_hoh_deu_Film_080413.xml",
+                "https://www.zdf.de/filme/film-100.html");
+            var subscription = new Subscription { Name = "Filme", Download = new DownloadSettings { SkipTtmlSubtitles = false } };
 
             // Act
             var jobs = await _processor.GetJobsForSubscriptionAsync(subscription, true, CancellationToken.None);
@@ -2097,6 +2183,21 @@ namespace Jellyfin.Plugin.MediathekViewDL.Tests
                 Name = "Filme",
                 Accessibility = new AccessibilitySettings { DownloadHearingImpairedSubtitles = false }
             };
+
+            // Act
+            var jobs = await _processor.GetJobsForSubscriptionAsync(subscription, true, CancellationToken.None);
+
+            // Assert: as WebVTT - the TTML copy of the same subtitle is left out.
+            Assert.Equal(new[] { "/tmp/Film.deu.vtt" }, SubtitlePaths(jobs));
+        }
+
+        [Fact]
+        public async Task GetJobsForSubscriptionAsync_ShouldKeepTheTtml_WhenTheBroadcasterHasNoWebVttOfIt()
+        {
+            // Arrange: the WebVTT address derived from the TTML one does not exist.
+            SetUpItemWithMediathekViewSubtitle("https://www.kika.de/sub/film.xml", "https://www.kika.de/film");
+            _subtitleUrlValidationMock.Setup(x => x.ValidateUrlAsync(It.IsAny<string>(), It.IsAny<CancellationToken>())).ReturnsAsync(false);
+            var subscription = new Subscription { Name = "Filme" };
 
             // Act
             var jobs = await _processor.GetJobsForSubscriptionAsync(subscription, true, CancellationToken.None);

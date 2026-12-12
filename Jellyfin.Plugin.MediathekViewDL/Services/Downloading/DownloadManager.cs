@@ -102,7 +102,9 @@ public class DownloadManager : IDownloadManager
             {
                 // A resync works on files on disk first; its source may be gone from the Mediathek
                 // (the track is then synchronised by sound alone), so its URL is not required here.
-                if (item.JobType != DownloadType.AudioResync && !await TryResolveValidUrlAsync(item, cancellationToken).ConfigureAwait(false))
+                if (item.JobType != DownloadType.AudioResync
+                    && !AudioExtractionHandler.IsLocalFile(item.SourceUrl)
+                    && !await TryResolveValidUrlAsync(item, cancellationToken).ConfigureAwait(false))
                 {
                     _logger.LogError("Invalid URL: {Url}", item.SourceUrl);
                     overallSuccess = false;
@@ -273,6 +275,21 @@ public class DownloadManager : IDownloadManager
             _nfoService.CreateNfo(job.NfoMetadata);
         }
 
+        // The old video in another language goes once the German video is there and its audio is in it
+        // (or kept as a version of its own). A failed subtitle must not keep it: the next run finds the
+        // German video, plans no replacement again, and both videos would stay for good.
+        if (job.ReplacesForeignVideo is not null && !cancelled && !notWritable && !liveStream && ForeignAudioArrived(job, itemResults))
+        {
+            try
+            {
+                ForeignVideoReplacement.Complete(job, _logger);
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+            {
+                _logger.LogWarning(ex, "Could not tidy up after replacing '{Old}'.", job.ReplacesForeignVideo);
+            }
+        }
+
         // Surfaced only after the NFO step above: a job cancelled midway can still have a complete
         // video file on disk, and that file gets its metadata now or never - the next run skips it
         // via the File.Exists shortcut and never reaches this code again.
@@ -295,13 +312,27 @@ public class DownloadManager : IDownloadManager
     }
 
     /// <summary>
+    /// Tells whether the German video of a replacement arrived and the old video's audio was taken
+    /// over: built in, or the old video kept as a version of its own. Not when that item was skipped,
+    /// then the old audio went nowhere.
+    /// </summary>
+    private static bool ForeignAudioArrived(DownloadJob job, IReadOnlyList<DownloadItemResult> results)
+    {
+        var audio = job.DownloadItems.FirstOrDefault(i => i.JobType == DownloadType.AudioExtraction && string.Equals(i.SourceUrl, job.ReplacesForeignVideo, StringComparison.Ordinal));
+        return audio is not null
+            && results.Any(r => r.JobType == DownloadType.FFmpegDownload && r.Success)
+            && results.Any(r => r.JobType == DownloadType.AudioExtraction && r.Success && !r.Skipped && string.Equals(r.DestinationPath, audio.DestinationPath, StringComparison.Ordinal));
+    }
+
+    /// <summary>
     /// Checks whether a media item's (already validated) URL is a live stream. Only items that run
     /// through FFmpeg are checked: a live stream there is recorded without end and blocks every job
     /// queued behind it, while subtitles and .strm files are plain, short requests.
     /// </summary>
     private async Task<bool> IsLiveStreamAsync(DownloadItem item, CancellationToken cancellationToken)
     {
-        if (item.JobType != DownloadType.FFmpegDownload && item.JobType != DownloadType.AudioExtraction)
+        if ((item.JobType != DownloadType.FFmpegDownload && item.JobType != DownloadType.AudioExtraction)
+            || AudioExtractionHandler.IsLocalFile(item.SourceUrl))
         {
             return false;
         }

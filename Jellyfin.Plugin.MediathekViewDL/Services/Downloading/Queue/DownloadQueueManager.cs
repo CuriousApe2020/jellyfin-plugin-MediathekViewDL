@@ -508,7 +508,7 @@ public sealed class DownloadQueueManager : IDownloadQueueManager, IDisposable
 
         try
         {
-            await backfill.BackfillAsync(directory, language, recursive: false, download.Cts.Token).ConfigureAwait(false);
+            await backfill.BackfillAsync(directory, language, recursive: false, sourceOfFile: null, download.Cts.Token).ConfigureAwait(false);
         }
         catch (OperationCanceledException)
         {
