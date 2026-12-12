@@ -275,9 +275,10 @@ public class DownloadManager : IDownloadManager
             _nfoService.CreateNfo(job.NfoMetadata);
         }
 
-        // The old video in another language goes only once everything arrived: on any failure it stays,
-        // and the next run tries again.
-        if (job.ReplacesForeignVideo is not null && overallSuccess && !cancelled && !notWritable && !liveStream)
+        // The old video in another language goes once the German video is there and its audio is in it
+        // (or kept as a version of its own). A failed subtitle must not keep it: the next run finds the
+        // German video, plans no replacement again, and both videos would stay for good.
+        if (job.ReplacesForeignVideo is not null && !cancelled && !notWritable && !liveStream && ForeignAudioArrived(job, itemResults))
         {
             try
             {
@@ -308,6 +309,19 @@ public class DownloadManager : IDownloadManager
             Success = overallSuccess,
             ItemResults = itemResults
         };
+    }
+
+    /// <summary>
+    /// Tells whether the German video of a replacement arrived and the old video's audio was taken
+    /// over: built in, or the old video kept as a version of its own. Not when that item was skipped,
+    /// then the old audio went nowhere.
+    /// </summary>
+    private static bool ForeignAudioArrived(DownloadJob job, IReadOnlyList<DownloadItemResult> results)
+    {
+        var audio = job.DownloadItems.FirstOrDefault(i => i.JobType == DownloadType.AudioExtraction && string.Equals(i.SourceUrl, job.ReplacesForeignVideo, StringComparison.Ordinal));
+        return audio is not null
+            && results.Any(r => r.JobType == DownloadType.FFmpegDownload && r.Success)
+            && results.Any(r => r.JobType == DownloadType.AudioExtraction && r.Success && !r.Skipped && string.Equals(r.DestinationPath, audio.DestinationPath, StringComparison.Ordinal));
     }
 
     /// <summary>

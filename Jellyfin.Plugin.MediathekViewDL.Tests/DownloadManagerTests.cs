@@ -711,6 +711,54 @@ public class DownloadManagerTests
             Times.Never());
     }
 
+    [Theory]
+    [InlineData(true, false)]
+    [InlineData(false, true)]
+    public async Task ExecuteJobAsync_ShouldRemoveTheReplacedForeignVideo_OnlyWhenItsAudioCameAlong(bool audioArrives, bool oldStays)
+    {
+        // Arrange: the German video replaces "Film.eng.mkv"; its subtitle fails either way.
+        var dir = Path.Combine(Path.GetTempPath(), $"foreign_{Guid.NewGuid():N}");
+        Directory.CreateDirectory(dir);
+        var old = Path.Combine(dir, "Film.eng.mkv");
+        var german = Path.Combine(dir, "Film.mkv");
+        File.WriteAllText(old, "english");
+        var job = new DownloadJob { ItemId = "film", Title = "Film", ItemInfo = new VideoInfo { Title = "Film" }, ReplacesForeignVideo = old };
+        job.DownloadItems.Add(new DownloadItem { SourceUrl = "https://zdf.de/de.mp4", DestinationPath = german, JobType = DownloadType.FFmpegDownload });
+        job.DownloadItems.Add(new DownloadItem { SourceUrl = old, DestinationPath = Path.Combine(dir, "Film.eng.mka"), Language = "eng", JobType = DownloadType.AudioExtraction });
+        job.DownloadItems.Add(new DownloadItem { SourceUrl = "https://zdf.de/sub.vtt", DestinationPath = Path.Combine(dir, "Film.deu.vtt"), JobType = DownloadType.SubtitleDownload });
+        _validationServiceMock.Setup(s => s.ValidateUrlAsync(It.IsAny<string>(), It.IsAny<CancellationToken>())).ReturnsAsync(true);
+        _fileDownloaderMock.As<IDownloadHandler>()
+            .Setup(h => h.ExecuteAsync(It.IsAny<DownloadItem>(), It.IsAny<DownloadJob>(), It.IsAny<IProgress<double>>(), It.IsAny<CancellationToken>()))
+            .Returns((DownloadItem item, DownloadJob _, IProgress<double> _, CancellationToken _) =>
+            {
+                switch (item.JobType)
+                {
+                    case DownloadType.FFmpegDownload:
+                        File.WriteAllText(item.DestinationPath, "german");
+                        return Task.FromResult(true);
+                    case DownloadType.AudioExtraction when audioArrives:
+                        item.DestinationPath = german + "#audio:eng";
+                        return Task.FromResult(true);
+                    default:
+                        return Task.FromResult(false);
+                }
+            });
+        try
+        {
+            // Act
+            var result = await _downloadManager.ExecuteJobAsync(job, Mock.Of<IProgress<double>>(), CancellationToken.None);
+
+            // Assert
+            Assert.False(result.Success);
+            Assert.Equal(oldStays, File.Exists(old));
+            Assert.True(File.Exists(german));
+        }
+        finally
+        {
+            Directory.Delete(dir, recursive: true);
+        }
+    }
+
     private (DownloadJob Job, string Dir, string Video, string Track, string Subtitle, string Obsolete) Upgrade(bool replaceOld)
     {
         // Laid out like a film: "Bond/Bond.mkv".
