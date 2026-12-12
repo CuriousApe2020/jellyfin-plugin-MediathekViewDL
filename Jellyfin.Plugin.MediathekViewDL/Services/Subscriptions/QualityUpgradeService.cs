@@ -476,6 +476,7 @@ public class QualityUpgradeService : IQualityUpgradeService
         });
 
         var keptBecause = new List<string>();
+        var lostSubtitles = new List<string>();
         var oldFiles = new List<string> { videoPath };
         void Carry(string language, bool audioDescription, (string Url, IReadOnlyList<string> Fallbacks, string? ItemId)? source, string what)
         {
@@ -509,10 +510,13 @@ public class QualityUpgradeService : IQualityUpgradeService
                 var language = track.Language ?? "und";
                 Carry(language, track.IsAudioDescription, runItems.FindByUrl(track.Source!), $"the {language} audio built into the video");
             }
-            else if (track.Type is "subtitle" or "attachment"
-                || (track.Type == "audio" && track.Language is not null && track.Language != mainLanguage))
+            else if (track.Type is "subtitle" or "attachment")
             {
-                keptBecause.Add($"the video holds {track.Type}{(track.Language is null ? string.Empty : $" ({track.Language})")} that cannot be fetched again");
+                lostSubtitles.Add($"the video holds {track.Type}{(track.Language is null ? string.Empty : $" ({track.Language})")} that cannot be fetched again");
+            }
+            else if (track.Type == "audio" && track.Language is not null && track.Language != mainLanguage)
+            {
+                keptBecause.Add($"the video holds audio ({track.Language}) that cannot be fetched again");
             }
         }
 
@@ -576,22 +580,46 @@ public class QualityUpgradeService : IQualityUpgradeService
         await _subtitleJobBuilder.AddSubtitlesAsync(subscription, job, item, url, paths, job.ItemInfo.Language, cancellationToken).ConfigureAwait(false);
 
         // A subtitle file the history does not know (written by an older version, or by hand) is only
-        // lost if the new version brings no subtitle of that kind: "Film.deu.ttml" is covered by a fresh
-        // "Film - 1080p.deu.ttml" or ".deu.vtt".
+        // lost if the new version brings nothing for it: "Film.deu.ttml" is covered by a fresh
+        // "Film - 1080p.deu.ttml" or ".deu.vtt", and - in the same language - by ".deu.sdh.vtt" too.
+        // Forced subtitles (only the foreign passages) are covered by forced ones only.
         var newSubtitleKinds = job.DownloadItems
             .Where(i => i.JobType == DownloadType.SubtitleDownload)
             .Select(i => SubtitleKind(Path.GetFileName(i.DestinationPath), Path.GetFileName(newBase)))
             .ToHashSet(StringComparer.OrdinalIgnoreCase);
+        var newSubtitleLanguages = newSubtitleKinds
+            .Where(k => !IsForcedSubtitle(k))
+            .Select(SubtitleLanguage)
+            .OfType<string>()
+            .ToHashSet(StringComparer.OrdinalIgnoreCase);
         foreach (var subtitle in unrecordedSubtitles)
         {
-            if (newSubtitleKinds.Contains(SubtitleKind(Path.GetFileName(subtitle), Path.GetFileName(oldBase))))
+            var kind = SubtitleKind(Path.GetFileName(subtitle), Path.GetFileName(oldBase));
+            if (newSubtitleKinds.Contains(kind)
+                || (!IsForcedSubtitle(kind) && SubtitleLanguage(kind) is { } language && newSubtitleLanguages.Contains(language)))
             {
                 oldFiles.Add(subtitle);
+                continue;
             }
-            else
+
+            lostSubtitles.Add($"'{Path.GetFileName(subtitle)}' was not downloaded by the plugin, and the new version brings no subtitle in its language");
+            if (subscription.Download.ReplaceDespiteLostSubtitles)
             {
-                keptBecause.Add($"'{Path.GetFileName(subtitle)}' was not downloaded by the plugin, and the new version brings no such subtitle");
+                // Left behind under the old name it would end up next to the new video, out of sync.
+                oldFiles.Add(subtitle);
             }
+        }
+
+        if (lostSubtitles.Count > 0 && subscription.Download.ReplaceDespiteLostSubtitles)
+        {
+            _logger.LogInformation(
+                "The better version of '{Title}' replaces the old one although subtitles go with it (the subscription allows it): {Lost}.",
+                item.Title,
+                string.Join("; ", lostSubtitles));
+        }
+        else
+        {
+            keptBecause.AddRange(lostSubtitles);
         }
 
         job.VersionUpgrade = new VersionUpgrade(
@@ -616,6 +644,21 @@ public class QualityUpgradeService : IQualityUpgradeService
         var rest = fileName.StartsWith(videoBaseName, StringComparison.Ordinal) ? fileName[videoBaseName.Length..] : fileName;
         return Path.ChangeExtension(rest, null) ?? rest;
     }
+
+    /// <summary>
+    /// The language a subtitle kind (".deu.sdh") names, or null when it names none (".srt" next to
+    /// "Film.mkv" has the kind "").
+    /// </summary>
+    /// <param name="kind">The kind from <see cref="SubtitleKind"/>.</param>
+    /// <returns>The normalized language, or null.</returns>
+    internal static string? SubtitleLanguage(string kind)
+    {
+        var first = kind.TrimStart('.').Split('.', StringSplitOptions.RemoveEmptyEntries).FirstOrDefault();
+        return LanguageCodes.Normalize(first) is { } language && !OriginalVersionLanguagePolicy.IsUndefined(language) ? language : null;
+    }
+
+    private static bool IsForcedSubtitle(string kind) =>
+        kind.Split('.').Contains("forced", StringComparer.OrdinalIgnoreCase);
 
     /// <summary>
     /// Where an audio track file next to the video can be fetched for the new version, in any length -

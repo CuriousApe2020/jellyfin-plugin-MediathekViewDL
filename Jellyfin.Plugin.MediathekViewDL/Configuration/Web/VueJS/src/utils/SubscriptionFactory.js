@@ -21,6 +21,7 @@ export const SubscriptionFactory = {
       StrictResolution: defaults.DownloadSettings?.StrictResolution || false,
       SkipVideoQualityProbing: defaults.DownloadSettings?.SkipVideoQualityProbing ?? true,
       UpgradeQuality: defaults.DownloadSettings?.UpgradeQuality || false,
+      ReplaceDespiteLostSubtitles: defaults.DownloadSettings?.ReplaceDespiteLostSubtitles || false,
       EnhancedDuplicateDetection: defaults.DownloadSettings?.EnhancedDuplicateDetection || false,
       DetectDuplicatesByAirDate: defaults.DownloadSettings?.DetectDuplicatesByAirDate || false,
       DownloadFullVideoForSecondaryAudio: defaults.DownloadSettings?.DownloadFullVideoForSecondaryAudio || false,

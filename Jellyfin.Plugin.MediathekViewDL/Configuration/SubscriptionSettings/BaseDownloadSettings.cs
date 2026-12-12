@@ -165,4 +165,13 @@ public record BaseDownloadSettings
     /// old file are carried over, subtitle and audio files next to it stay as they are.
     /// </summary>
     public bool UpgradeQuality { get; init; }
+
+    /// <summary>
+    /// Gets a value indicating whether a better version of another length replaces the old one even
+    /// when old subtitles cannot be fetched again (a file the plugin did not download and the new
+    /// version brings nothing in its language for, or a subtitle built into the old video). Those
+    /// subtitles are lost - they would not fit the new version's timing anyway. Audio tracks are never
+    /// given up this way: a language that cannot come along still keeps both versions.
+    /// </summary>
+    public bool ReplaceDespiteLostSubtitles { get; init; }
 }
