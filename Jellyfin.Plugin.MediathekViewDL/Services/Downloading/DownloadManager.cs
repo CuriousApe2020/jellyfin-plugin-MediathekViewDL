@@ -272,6 +272,8 @@ public class DownloadManager : IDownloadManager
 
         if (mediaLanded && !notWritable && job.NfoMetadata is not null && !File.Exists(job.NfoMetadata.FilePath))
         {
+            // The image just stored above - or one that was there already - is named in the NFO.
+            job.NfoMetadata.ThumbnailPath ??= ThumbnailService.FindExistingThumbnail(job.NfoMetadata.FilePath);
             _nfoService.CreateNfo(job.NfoMetadata);
         }
 

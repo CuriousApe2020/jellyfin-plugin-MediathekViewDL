@@ -20,6 +20,32 @@ namespace Jellyfin.Plugin.MediathekViewDL.Tests
         }
 
         [Fact]
+        public void CreateNfo_ShouldNameThePreviewImage_WhenThereIsOne()
+        {
+            // Arrange
+            var nfoPath = Path.Combine(Path.GetTempPath(), $"thumb_{Guid.NewGuid():N}.nfo");
+            var thumbPath = Path.ChangeExtension(nfoPath, null) + "-thumb.jpg";
+            var withImage = new NfoDTO { FilePath = nfoPath, Title = "Folge", Season = 2026, Episode = 229, ThumbnailPath = thumbPath };
+            var withoutImage = new NfoDTO { FilePath = nfoPath + ".2.nfo", Title = "Folge", Season = 2026, Episode = 230 };
+
+            try
+            {
+                // Act
+                _nfoService.CreateNfo(withImage);
+                _nfoService.CreateNfo(withoutImage);
+
+                // Assert
+                Assert.Equal(thumbPath, XDocument.Load(nfoPath).Root?.Element("art")?.Element("poster")?.Value);
+                Assert.Null(XDocument.Load(withoutImage.FilePath).Root?.Element("art"));
+            }
+            finally
+            {
+                if (File.Exists(nfoPath)) File.Delete(nfoPath);
+                if (File.Exists(withoutImage.FilePath)) File.Delete(withoutImage.FilePath);
+            }
+        }
+
+        [Fact]
         public void CreateNfo_Episode_ShouldCreateValidXmlFile()
         {
             // Arrange

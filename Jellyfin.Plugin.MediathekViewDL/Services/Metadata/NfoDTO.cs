@@ -72,4 +72,10 @@ public class NfoDTO
     /// Only used for movies. Currently unused.
     /// </summary>
     public string Set { get; set; } = string.Empty;
+
+    /// <summary>
+    /// Gets or sets the full path of the preview image next to the video ("…-thumb.jpg"), written to
+    /// the NFO as &lt;art&gt;&lt;poster&gt; the way Jellyfin's own NFO saver does. Null = no image.
+    /// </summary>
+    public string? ThumbnailPath { get; set; }
 }
