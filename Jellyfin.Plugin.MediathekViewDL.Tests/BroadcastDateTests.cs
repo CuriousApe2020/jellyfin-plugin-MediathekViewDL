@@ -1,0 +1,126 @@
+using System;
+using System.Collections.Generic;
+using System.IO;
+using Jellyfin.Plugin.MediathekViewDL.Services.Library;
+using Jellyfin.Plugin.MediathekViewDL.Services.Media;
+using MediathekView.Api.Models;
+using MediathekView.Api.Models.ResourceItem;
+using Xunit;
+
+namespace Jellyfin.Plugin.MediathekViewDL.Tests;
+
+public class BroadcastDateTests
+{
+    private static ResultItemDto CreateItem(string title, string videoUrl, string timestampUtc) => new()
+    {
+        Id = "id",
+        Title = title,
+        Topic = "Bares für Rares",
+        Channel = "ZDF",
+        Description = string.Empty,
+        Timestamp = DateTimeOffset.Parse(timestampUtc, System.Globalization.CultureInfo.InvariantCulture),
+        VideoUrls = new List<VideoUrlDto> { new() { Url = videoUrl, Quality = 3 } },
+        SubtitleUrls = new List<SubtitleUrlDto>(),
+        ExternalIds = new List<ExternalId>()
+    };
+
+    [Theory]
+    [InlineData("Schulze & Schultze oder \"Der doppelte Horst\" - Die Trödel-Show vom 17. Oktober 2024", 2024, 10, 17)]
+    [InlineData("Bares für Rares vom 5. Juli 2023 - Die Trödel-Show mit Horst Lichter", 2023, 7, 5)]
+    [InlineData("Bares für Rares vom 8. März 2023", 2023, 3, 8)]
+    [InlineData("Folge vom 17.10.2024", 2024, 10, 17)]
+    public void FromText_ShouldReadGermanDates(string text, int y, int m, int d)
+    {
+        // Arrange / Act
+        var result = BroadcastDate.FromText(text);
+
+        // Assert
+        Assert.Equal(new DateOnly(y, m, d), result);
+    }
+
+    [Theory]
+    [InlineData("Beeindruckende Handarbeit - Die Trödel-Show mit Horst Lichter")]
+    [InlineData("Wer setzt sich ins Eis? (S2026/E223)")]
+    [InlineData("Bares für Rares vom 31. Februar 2024")]
+    [InlineData(null)]
+    public void FromText_ShouldReturnNull_WithoutValidDate(string? text)
+    {
+        // Arrange / Act
+        var result = BroadcastDate.FromText(text);
+
+        // Assert
+        Assert.Null(result);
+    }
+
+    [Fact]
+    public void FromVideoUrl_ShouldReadZdfDate()
+    {
+        // Arrange / Act
+        var result = BroadcastDate.FromVideoUrl("https://nrodlzdf-a.akamaihd.net/none/zdf/26/12/261211_1505_sendung_bfr/3/261211_1505_sendung_bfr_6660k_p37v17.mp4");
+
+        // Assert
+        Assert.Equal(new DateOnly(2026, 12, 11), result);
+    }
+
+    [Fact]
+    public void OfItem_ShouldPreferTitle_ThenVideoUrl_ThenTimestamp()
+    {
+        // Arrange
+        var rerun = CreateItem("Zwei Automaten in einem - Die Trödel-Show vom 18. Oktober 2024", "https://x/zdf/26/12/261205_1505_sendung_bfr/a.mp4", "2026-12-05T14:05:00Z");
+        var fromUrl = CreateItem("Beeindruckende Handarbeit - Die Trödel-Show mit Horst Lichter", "https://x/zdf/26/12/261211_1505_sendung_bfr/a.mp4", "2026-12-12T06:00:00Z");
+        var fromTimestamp = CreateItem("Folge", "https://example.com/video.mp4", "2026-12-04T23:30:00Z");
+
+        // Act / Assert
+        Assert.Equal(new DateOnly(2024, 10, 18), BroadcastDate.OfItem(rerun));
+        Assert.Equal(new DateOnly(2026, 12, 11), BroadcastDate.OfItem(fromUrl));
+        Assert.Equal(new DateOnly(2026, 12, 5), BroadcastDate.OfItem(fromTimestamp));
+    }
+}
+
+public class LocalAiredDatesTests : IDisposable
+{
+    private readonly string _directory = Path.Combine(Path.GetTempPath(), $"aired_{Guid.NewGuid():N}");
+
+    public LocalAiredDatesTests()
+    {
+        Directory.CreateDirectory(Path.Combine(_directory, "Staffel 2024"));
+    }
+
+    public void Dispose()
+    {
+        Directory.Delete(_directory, recursive: true);
+    }
+
+    [Fact]
+    public void Scan_ShouldReadAiredTitleAndFileNameDates()
+    {
+        // Arrange
+        var season = Path.Combine(_directory, "Staffel 2024");
+        File.WriteAllText(Path.Combine(season, "S2024E187 - Zwei Automaten.nfo"), "<episodedetails><title>Zwei Automaten</title><aired>2024-10-18</aired></episodedetails>");
+        File.WriteAllText(Path.Combine(season, "S2024E188 - X.nfo"), "<episodedetails><title>Bares für Rares vom 21. Oktober 2024</title></episodedetails>");
+        File.WriteAllText(Path.Combine(season, "S2024E189 - Bares für Rares vom 22. Oktober 2024.mkv"), string.Empty);
+        File.WriteAllText(Path.Combine(season, "S2024E190 - Kaputt.nfo"), "<episodedetails><title>Kaputt");
+
+        // Act
+        var dates = LocalAiredDates.Scan(_directory);
+
+        // Assert
+        Assert.True(dates.TryGetByDate(new DateOnly(2024, 10, 18), out var first));
+        Assert.EndsWith("S2024E187 - Zwei Automaten", first);
+        Assert.True(dates.TryGetByDate(new DateOnly(2024, 10, 21), out _));
+        Assert.True(dates.TryGetByDate(new DateOnly(2024, 10, 22), out _));
+        Assert.True(dates.TryGetDateOf(Path.Combine(season, "S2024E187 - Zwei Automaten.mkv"), out var day));
+        Assert.Equal(new DateOnly(2024, 10, 18), day);
+        Assert.False(dates.TryGetByDate(new DateOnly(2024, 10, 17), out _));
+    }
+
+    [Fact]
+    public void Scan_ShouldReturnEmpty_ForMissingDirectory()
+    {
+        // Arrange / Act
+        var dates = LocalAiredDates.Scan(Path.Combine(_directory, "fehlt"));
+
+        // Assert
+        Assert.False(dates.TryGetByDate(new DateOnly(2024, 10, 18), out _));
+    }
+}
