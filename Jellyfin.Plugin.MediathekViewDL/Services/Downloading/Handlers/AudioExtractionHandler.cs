@@ -201,6 +201,14 @@ public class AudioExtractionHandler : IDownloadHandler
             .FirstOrDefault();
     }
 
+    /// <summary>
+    /// Tells whether a source is a file on disk rather than an address to download from.
+    /// </summary>
+    /// <param name="source">The source.</param>
+    /// <returns>True for an existing local file.</returns>
+    internal static bool IsLocalFile(string source) =>
+        Path.IsPathFullyQualified(source) && !source.Contains("://", StringComparison.Ordinal) && File.Exists(source);
+
     private static bool IsMatroska(string path) => string.Equals(Path.GetExtension(path), ".mkv", StringComparison.OrdinalIgnoreCase);
 
     /// <summary>
@@ -236,15 +244,24 @@ public class AudioExtractionHandler : IDownloadHandler
             return true;
         }
 
-        var sourcePath = TempFileHelper.GetTempFilePath(videoPath, ".mkv", _configProvider, _appPaths, _logger);
+        // A video already on disk (the version a German one takes the place of) is used where it is.
+        var isLocalSource = IsLocalFile(item.SourceUrl);
+        var sourcePath = isLocalSource ? item.SourceUrl : TempFileHelper.GetTempFilePath(videoPath, ".mkv", _configProvider, _appPaths, _logger);
         var outputPath = TempFileHelper.GetTempFilePath(videoPath, ".mkv", _configProvider, _appPaths, _logger);
         try
         {
-            _logger.LogInformation("Downloading the language version '{Language}' of '{Title}' to synchronise it with '{Video}'.", languageCode, job.Title, videoPath);
-            var readRate = _configProvider.Configuration.Download.ReadRate;
-            if (!await _ffmpegService.DownloadFileAsync(item.SourceUrl, sourcePath, readRate, progress, cancellationToken, languageCode, item.CleanAudioTrackLabel).ConfigureAwait(false))
+            if (isLocalSource)
             {
-                return false;
+                _logger.LogInformation("Synchronising the '{Language}' audio of '{Source}' with '{Video}'.", languageCode, sourcePath, videoPath);
+            }
+            else
+            {
+                _logger.LogInformation("Downloading the language version '{Language}' of '{Title}' to synchronise it with '{Video}'.", languageCode, job.Title, videoPath);
+                var readRate = _configProvider.Configuration.Download.ReadRate;
+                if (!await _ffmpegService.DownloadFileAsync(item.SourceUrl, sourcePath, readRate, progress, cancellationToken, languageCode, item.CleanAudioTrackLabel).ConfigureAwait(false))
+                {
+                    return false;
+                }
             }
 
             var source = await _ffmpegService.GetMediaInfoAsync(sourcePath, cancellationToken).ConfigureAwait(false);
@@ -318,7 +335,7 @@ public class AudioExtractionHandler : IDownloadHandler
         }
         finally
         {
-            foreach (var temp in new[] { sourcePath, outputPath })
+            foreach (var temp in isLocalSource ? new[] { outputPath } : new[] { sourcePath, outputPath })
             {
                 if (File.Exists(temp))
                 {

@@ -1,7 +1,7 @@
 ---
 name: "CuriousApes-MediathekView-Downloader"
 guid: "b24a1e41-befb-455c-8417-69b89f25c335"
-version: "0.0.0.59"
+version: "0.0.0.60"
 targetAbi: "12.0.0.0"
 framework: "net10.0"
 overview: "Sucht und lädt Inhalte aus den Mediatheken über die MediathekViewWeb-API. Community-Fork mit zusätzlichen Funktionen (Nebenspur-Erkennung, Originalversion-Sprachauflösung, Sender-übergreifende Tonspur-Gruppierung)."
@@ -18,6 +18,17 @@ artifacts:
 - "MediathekView.Api.CuriousApe2020Fork.dll"
 
 changelog: >
+  Geaendert: "Sprachfassungen nachtraeglich hinzufuegen" - liegt eine Folge
+  oder ein Film nur in einer anderen Sprache vor (z.B. "Titel.eng.mkv") und
+  taucht die deutsche Fassung auf, wird nicht mehr nur deren Ton daneben
+  gelegt: das deutsche Video wird geladen und ersetzt das alte, dessen Ton
+  aus der vorhandenen Datei (ohne erneuten Download) synchron eingebaut
+  wird. Doppelte Tonspuren daneben verschwinden, Untertitel und
+  Vorschaubild ziehen mit um. Ist die alte Fassung anders geschnitten,
+  bleibt sie als "Titel - Englisch.mkv" daneben. Bei einem Fehler bleibt
+  das alte Video unangetastet.
+
+  Zuvor in 0.0.0.59:
   "Duplikate auch am Sendedatum erkennen" kennt jetzt auch Folgen, die vor
   0.0.0.49 geladen wurden: deren NFO hat noch kein "aired", aber das
   Plugin hat die Sendezeit in "dateadded" geschrieben. Wiederholungen

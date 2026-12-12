@@ -1028,7 +1028,7 @@ namespace Jellyfin.Plugin.MediathekViewDL.Tests
         [Fact]
         public async Task GetJobsForSubscriptionAsync_ShouldAttachAudioToExistingEpisode_InsteadOfDownloadingASecondVideo()
         {
-            // Arrange: S01E01 is already on disk in English; the German variant of the same episode
+            // Arrange: S01E01 is already on disk in German; the English variant of the same episode
             // shows up in the search results. Without this feature that becomes a second video file
             // and Jellyfin shows the episode twice.
             var subscription = new Subscription
@@ -1051,13 +1051,13 @@ namespace Jellyfin.Plugin.MediathekViewDL.Tests
                 .ReturnsAsync(resultChannels.ToDto(new ApiQueryDto(), false));
 
             _videoParserMock.Setup(x => x.ParseVideoInfo(It.IsAny<string>(), It.IsAny<string>(), It.IsAny<string>()))
-                .Returns(new VideoInfo { Title = "Title", SeasonNumber = 1, EpisodeNumber = 1, Language = "deu" });
+                .Returns(new VideoInfo { Title = "Title", SeasonNumber = 1, EpisodeNumber = 1, Language = "eng" });
 
             _fileNameBuilderServiceMock.Setup(x => x.GetSubscriptionBaseDirectory(It.IsAny<Subscription>(), It.IsAny<DownloadContext>()))
                 .Returns("/tmp/TestSub");
 
             var localCache = new LocalEpisodeCache();
-            localCache.Add(1, 1, null, "/tmp/TestSub/S01E01 - Title.mkv", "eng");
+            localCache.Add(1, 1, null, "/tmp/TestSub/S01E01 - Title.mkv", "deu");
             _localMediaScannerMock.Setup(x => x.ScanDirectory("/tmp/TestSub", "TestSub")).Returns(localCache);
 
             // Act
@@ -1067,8 +1067,8 @@ namespace Jellyfin.Plugin.MediathekViewDL.Tests
             Assert.Single(jobs);
             var downloadItem = Assert.Single(jobs[0].DownloadItems);
             Assert.Equal(DownloadType.AudioExtraction, downloadItem.JobType);
-            Assert.Equal("/tmp/TestSub/S01E01 - Title.deu.mka", downloadItem.DestinationPath);
-            Assert.Equal("deu", downloadItem.Language);
+            Assert.Equal("/tmp/TestSub/S01E01 - Title.eng.mka", downloadItem.DestinationPath);
+            Assert.Equal("eng", downloadItem.Language);
         }
 
         [Theory]
@@ -1202,7 +1202,7 @@ namespace Jellyfin.Plugin.MediathekViewDL.Tests
         [Fact]
         public async Task GetJobsForSubscriptionAsync_ShouldNotReAttachAudio_WhenThatLanguageIsAlreadyPresent()
         {
-            // Arrange: an earlier run already attached the German track.
+            // Arrange: an earlier run already attached the English track.
             var subscription = new Subscription
             {
                 Name = "TestSub",
@@ -1223,14 +1223,14 @@ namespace Jellyfin.Plugin.MediathekViewDL.Tests
                 .ReturnsAsync(resultChannels.ToDto(new ApiQueryDto(), false));
 
             _videoParserMock.Setup(x => x.ParseVideoInfo(It.IsAny<string>(), It.IsAny<string>(), It.IsAny<string>()))
-                .Returns(new VideoInfo { Title = "Title", SeasonNumber = 1, EpisodeNumber = 1, Language = "deu" });
+                .Returns(new VideoInfo { Title = "Title", SeasonNumber = 1, EpisodeNumber = 1, Language = "eng" });
 
             _fileNameBuilderServiceMock.Setup(x => x.GetSubscriptionBaseDirectory(It.IsAny<Subscription>(), It.IsAny<DownloadContext>()))
                 .Returns("/tmp/TestSub");
 
             var localCache = new LocalEpisodeCache();
-            localCache.Add(1, 1, null, "/tmp/TestSub/S01E01 - Title.mkv", "eng");
-            localCache.Add(1, 1, null, "/tmp/TestSub/S01E01 - Title.deu.mka", "deu", isSidecarAudio: true);
+            localCache.Add(1, 1, null, "/tmp/TestSub/S01E01 - Title.mkv", "deu");
+            localCache.Add(1, 1, null, "/tmp/TestSub/S01E01 - Title.eng.mka", "eng", isSidecarAudio: true);
             _localMediaScannerMock.Setup(x => x.ScanDirectory("/tmp/TestSub", "TestSub")).Returns(localCache);
 
             // Act
@@ -1238,6 +1238,67 @@ namespace Jellyfin.Plugin.MediathekViewDL.Tests
 
             // Assert: the exact-language duplicate check already drops it - nothing to do.
             Assert.Empty(jobs);
+        }
+
+        [Fact]
+        public async Task GetJobsForSubscriptionAsync_ShouldDownloadTheGermanVideo_InPlaceOfAForeignOne_KeepingItsAudio()
+        {
+            // Arrange: S01E01 is on disk only in English; the German version shows up.
+            var dir = Path.Combine(Path.GetTempPath(), $"foreign_{Guid.NewGuid():N}");
+            Directory.CreateDirectory(dir);
+            var english = Path.Combine(dir, "S01E01 - Title.eng.mkv");
+            var german = Path.Combine(dir, "S01E01 - Title.mkv");
+            File.WriteAllText(english, "english");
+            try
+            {
+                var subscription = new Subscription
+                {
+                    Name = "TestSub",
+                    Download = new DownloadSettings { EnhancedDuplicateDetection = true, AddAudioToExistingEpisodes = true }
+                };
+                var item = new ResultItem { Id = "456", Title = "Title", UrlVideo = "http://test.com/video.mp4" };
+                var resultChannels = new ResultChannels
+                {
+                    Results = new Collection<ResultItem> { item },
+                    QueryInfo = new QueryInfo { TotalResults = 1 }
+                };
+                _apiClientMock.Setup(x => x.SearchAsync(It.IsAny<ApiQueryDto>(), It.IsAny<CancellationToken>()))
+                    .ReturnsAsync(resultChannels.ToDto(new ApiQueryDto(), false));
+                _videoParserMock.Setup(x => x.ParseVideoInfo(It.IsAny<string>(), It.IsAny<string>(), It.IsAny<string>()))
+                    .Returns(new VideoInfo { Title = "Title", SeasonNumber = 1, EpisodeNumber = 1, Language = "deu" });
+                _fileNameBuilderServiceMock.Setup(x => x.GetSubscriptionBaseDirectory(It.IsAny<Subscription>(), It.IsAny<DownloadContext>()))
+                    .Returns(dir);
+                _fileNameBuilderServiceMock
+                    .Setup(x => x.GenerateDownloadPaths(It.IsAny<VideoInfo>(), It.IsAny<Subscription>(), It.IsAny<DownloadContext>(), It.IsAny<FileType?>()))
+                    .Returns(new DownloadPaths { DirectoryPath = dir, MainFilePath = german, MainType = FileType.Video, NfoFilePath = Path.ChangeExtension(german, ".nfo") });
+                var localCache = new LocalEpisodeCache();
+                localCache.Add(1, 1, null, english, "eng");
+                _localMediaScannerMock.Setup(x => x.ScanDirectory(dir, "TestSub")).Returns(localCache);
+
+                // Act
+                var jobs = await _processor.GetJobsForSubscriptionAsync(subscription, false, CancellationToken.None);
+
+                // Assert: the German video, plus the English audio taken from the file on disk.
+                var job = Assert.Single(jobs);
+                Assert.Equal(english, job.ReplacesForeignVideo);
+                Assert.Collection(
+                    job.DownloadItems,
+                    video =>
+                    {
+                        Assert.Equal(DownloadType.FFmpegDownload, video.JobType);
+                        Assert.Equal(german, video.DestinationPath);
+                    },
+                    audio =>
+                    {
+                        Assert.Equal(DownloadType.AudioExtraction, audio.JobType);
+                        Assert.Equal(english, audio.SourceUrl);
+                        Assert.Equal("eng", audio.Language);
+                    });
+            }
+            finally
+            {
+                Directory.Delete(dir, recursive: true);
+            }
         }
 
         [Fact]
