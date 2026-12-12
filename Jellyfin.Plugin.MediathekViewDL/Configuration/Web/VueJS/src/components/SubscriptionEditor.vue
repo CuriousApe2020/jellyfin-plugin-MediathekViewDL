@@ -472,7 +472,7 @@ function updateDate(target, field, value) {
                             <label>
                                 <input v-model="editedSub.Download.DetectDuplicatesByAirDate" type="checkbox"> Duplikate auch am Sendedatum erkennen
                             </label>
-                            <p class="field-desc">Für Sendungen, deren Wiederholungen mit neuer Nummer oder neuem Titel zurückkommen (z.B. „Bares für Rares“). Das ursprüngliche Sendedatum kommt aus dem Titel („… vom 17. Oktober 2024“), sonst aus der Video-Adresse. Liegt schon eine Folge von diesem Tag im Ordner (<code>&lt;aired&gt;</code> in der .nfo, sonst ein Datum in Titel oder Dateiname), wird nichts geladen. Fehlt die Folge, wird die Wiederholung geladen – auch wenn eine andere Folge schon dieselbe Nummer trägt. Nur für Sendungen mit höchstens einer Folge pro Tag.</p>
+                            <p class="field-desc">Für Sendungen, deren Wiederholungen mit neuer Nummer oder neuem Titel zurückkommen (z.B. „Bares für Rares“). Das ursprüngliche Sendedatum kommt aus der Video-Adresse und aus dem Titel („… vom 17. Oktober 2024“); passt eines davon, gilt die Folge als vorhanden. Liegt schon eine Folge von diesem Tag im Ordner (<code>&lt;aired&gt;</code> in der .nfo, sonst ein Datum in Titel oder Dateiname), wird nichts geladen. Fehlt die Folge, wird die Wiederholung geladen – auch wenn eine andere Folge schon dieselbe Nummer trägt. Nur für Sendungen mit höchstens einer Folge pro Tag.</p>
                         </div>
                     </div>
                     <div class="field">

@@ -64,17 +64,30 @@ public class BroadcastDateTests
     }
 
     [Fact]
-    public void OfItem_ShouldPreferTitle_ThenVideoUrl_ThenTimestamp()
+    public void OfItem_ShouldPreferVideoUrl_ThenTitle_ThenTimestamp()
     {
         // Arrange
-        var rerun = CreateItem("Zwei Automaten in einem - Die Trödel-Show vom 18. Oktober 2024", "https://x/zdf/26/12/261205_1505_sendung_bfr/a.mp4", "2026-12-05T14:05:00Z");
-        var fromUrl = CreateItem("Beeindruckende Handarbeit - Die Trödel-Show mit Horst Lichter", "https://x/zdf/26/12/261211_1505_sendung_bfr/a.mp4", "2026-12-12T06:00:00Z");
+        var rerun = CreateItem("Bares für Rares vom 20. April 2024 - Die Trödel-Show mit Horst Lichter (S2023/E10)", "https://x/zdf/23/01/230117_1505_sendung_bfr/2/a.mp4", "2026-12-12T06:00:00Z");
+        var fromTitle = CreateItem("Zwei Automaten in einem - Die Trödel-Show vom 18. Oktober 2024", "https://example.com/video.mp4", "2026-12-05T14:05:00Z");
         var fromTimestamp = CreateItem("Folge", "https://example.com/video.mp4", "2026-12-04T23:30:00Z");
 
         // Act / Assert
-        Assert.Equal(new DateOnly(2024, 10, 18), BroadcastDate.OfItem(rerun));
-        Assert.Equal(new DateOnly(2026, 12, 11), BroadcastDate.OfItem(fromUrl));
+        Assert.Equal(new DateOnly(2023, 1, 17), BroadcastDate.OfItem(rerun));
+        Assert.Equal(new DateOnly(2024, 10, 18), BroadcastDate.OfItem(fromTitle));
         Assert.Equal(new DateOnly(2026, 12, 5), BroadcastDate.OfItem(fromTimestamp));
+    }
+
+    [Fact]
+    public void CandidatesOf_ShouldListAddressAndTitleDays()
+    {
+        // Arrange: ZDF titles this rerun after a later rerun day; the address names the first broadcast.
+        var rerun = CreateItem("Bares für Rares vom 20. April 2024 - Die Trödel-Show mit Horst Lichter (S2023/E10)", "https://x/zdf/23/01/230117_1505_sendung_bfr/2/a.mp4", "2026-12-12T06:00:00Z");
+
+        // Act
+        var days = BroadcastDate.CandidatesOf(rerun);
+
+        // Assert
+        Assert.Equal(new[] { new DateOnly(2023, 1, 17), new DateOnly(2024, 4, 20) }, days);
     }
 }
 

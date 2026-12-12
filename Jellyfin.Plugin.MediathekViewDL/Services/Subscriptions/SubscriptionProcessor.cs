@@ -1435,15 +1435,30 @@ public class SubscriptionProcessor : ISubscriptionProcessor
 
         // Reruns come back with new ids, often new numbers and titles - but the day they were first
         // broadcast stays the same. An episode from that day on disk makes the item a duplicate.
+        // Address and title can name different days (ZDF titles reruns after a later rerun day):
+        // either of them on disk counts.
         var airedDates = subscription.Download.DetectDuplicatesByAirDate ? localEpisodeCache?.AiredDates : null;
-        DateOnly? broadcastDay = airedDates is null ? null : BroadcastDate.OfItem(item);
-        if (airedDates is not null && broadcastDay.HasValue && airedDates.TryGetByDate(broadcastDay.Value, out var sameDayPath))
+        var broadcastDays = airedDates is null ? Array.Empty<DateOnly>() : BroadcastDate.CandidatesOf(item);
+        DateOnly? broadcastDay = broadcastDays.Count > 0 ? broadcastDays[0] : null;
+        string? sameDayPath = null;
+        var sameDay = default(DateOnly);
+        foreach (var day in broadcastDays)
+        {
+            if (airedDates!.TryGetByDate(day, out var path))
+            {
+                sameDay = day;
+                sameDayPath = path;
+                break;
+            }
+        }
+
+        if (sameDayPath is not null)
         {
             _logger.LogInformation(
                 "Skipping item '{Title}' (ID: {Id}): the broadcast from {Day} is already on disk as '{LocalPath}'.",
                 item.Title,
                 item.Id,
-                broadcastDay.Value.ToString("dd.MM.yyyy", CultureInfo.InvariantCulture),
+                sameDay.ToString("dd.MM.yyyy", CultureInfo.InvariantCulture),
                 sameDayPath);
             if (!await _downloadHistoryRepository.ExistsByItemIdAndSubscriptionIdAsync(item.Id, subscription.Id).ConfigureAwait(false))
             {
@@ -1462,7 +1477,7 @@ public class SubscriptionProcessor : ISubscriptionProcessor
             && airedDates is not null
             && broadcastDay.HasValue
             && airedDates.TryGetDateOf(numbered.Path, out var numberedDay)
-            && numberedDay != broadcastDay.Value
+            && !broadcastDays.Contains(numberedDay)
             && !string.Equals(_fileNameBuilderService.GenerateDownloadPaths(tempVideoInfo, subscription, DownloadContext.Subscription)?.MainFilePath, numbered.Path, StringComparison.OrdinalIgnoreCase))
         {
             _logger.LogInformation(
@@ -1597,9 +1612,13 @@ public class SubscriptionProcessor : ISubscriptionProcessor
 
         // The day is taken from here on: a second rerun of the same episode later in this run (or
         // in another subscription on the same folder) is a duplicate of this one.
-        if (airedDates is not null && broadcastDay.HasValue)
+        if (airedDates is not null && broadcastDays.Count > 0)
         {
-            airedDates.Add(broadcastDay.Value, _fileNameBuilderService.GenerateDownloadPaths(tempVideoInfo, subscription, DownloadContext.Subscription)?.MainFilePath ?? item.Id);
+            var target = _fileNameBuilderService.GenerateDownloadPaths(tempVideoInfo, subscription, DownloadContext.Subscription)?.MainFilePath ?? item.Id;
+            foreach (var day in broadcastDays)
+            {
+                airedDates.Add(day, target);
+            }
         }
 
         return true;
