@@ -24,36 +24,54 @@ function unmountApp() {
 // templated page: Jellyfin's web client can leave a previously-visited plugin page's DOM in
 // place, so a shared id can make getElementById() resolve to the wrong plugin's stale page.
 const pageElementId = 'mediathekViewDLForkConfigPage';
-const page = document.getElementById(pageElementId);
 const isStandalone = import.meta.env.DEV || !window.Dashboard;
 
-if (page) {
-    if (isStandalone) {
-        // Standalone / dev-preview: mount immediately
+/**
+ * Hooks the app to a page element: mounted on every pageshow (so the config is loaded fresh and
+ * the current Jellyfin theme measured), unmounted on pagehide. Once per element.
+ */
+function attach(page) {
+    if (!page || page.__mvdlAttached) {
+        return;
+    }
+
+    page.__mvdlAttached = true;
+    page.addEventListener('pageshow', () => {
         const container = page.querySelector('#app');
         if (container) {
-            applyJellyfinTheme(page).finally(() => mountApp(container));
+            // Wait for the theme (a couple of animation frames) before mounting so the first
+            // paint already uses the right colors instead of flashing the fallback palette.
+            applyJellyfinTheme(page).finally(() => {
+                unmountApp();
+                mountApp(container);
+            });
         }
-    } else {
-        // Inside Jellyfin: remount on every pageshow so config is reloaded
-        page.addEventListener('pageshow', (event) => {
-            const container = page.querySelector('#app');
-            if (container) {
-                // Re-measure the active Jellyfin theme on every pageshow too -
-                // the admin may have switched skins since the last visit. Wait
-                // for it (a couple of animation frames) before mounting so the
-                // first paint already uses the right colors instead of
-                // flashing the fallback palette first.
-                applyJellyfinTheme(page).finally(() => {
-                    // Always remount so onMounted fires and config is fetched fresh
-                    unmountApp();
-                    mountApp(container);
-                });
-            }
-        });
+    });
+    page.addEventListener('pagehide', () => {
+        unmountApp();
+    });
+}
 
-        page.addEventListener('pagehide', () => {
-            unmountApp();
-        });
+/**
+ * Called by Jellyfin's web client for every page it builds from configPageVueJS.html (the
+ * data-controller). This module itself runs only once per browser session: Jellyfin keeps only a
+ * few pages and rebuilds an evicted one as a new element, and handlers attached once to the first
+ * element found by id stayed on the discarded one - the plugin page then stayed empty until the
+ * browser was reloaded. Hooking each page Jellyfin hands over fixes that.
+ */
+export default function MediathekViewDLForkPage(view) {
+    attach(view);
+}
+
+if (isStandalone) {
+    // Standalone / dev-preview: mount immediately
+    const page = document.getElementById(pageElementId);
+    const container = page?.querySelector('#app');
+    if (container) {
+        applyJellyfinTheme(page).finally(() => mountApp(container));
     }
+} else {
+    // The page that exists while the module first runs - also covers clients that load the
+    // module without calling it as a controller.
+    attach(document.getElementById(pageElementId));
 }
