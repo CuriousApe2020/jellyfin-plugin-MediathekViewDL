@@ -797,6 +797,29 @@ public class DownloadManagerTests
     }
 
     [Fact]
+    public async Task ExecuteJobAsync_ShouldGiveBothVersionsThePreviewImage_WhenKeepingBoth()
+    {
+        // Arrange
+        var (job, dir, _, _, _, _) = Upgrade(replaceOld: false);
+        File.WriteAllText(Path.Combine(dir, "Bond-thumb.jpg"), "thumb");
+        try
+        {
+            // Act
+            var result = await _downloadManager.ExecuteJobAsync(job, Mock.Of<IProgress<double>>(), CancellationToken.None);
+
+            // Assert
+            Assert.True(result.Success);
+            Assert.False(File.Exists(Path.Combine(dir, "Bond-thumb.jpg")));
+            Assert.Equal("thumb", File.ReadAllText(Path.Combine(dir, "Bond - 270p-thumb.jpg")));
+            Assert.Equal("thumb", File.ReadAllText(Path.Combine(dir, "Bond - 1080p-thumb.jpg")));
+        }
+        finally
+        {
+            Directory.Delete(Path.GetDirectoryName(dir)!, recursive: true);
+        }
+    }
+
+    [Fact]
     public async Task ExecuteJobAsync_ShouldRemoveTheNewFilesAndKeepTheOldVersion_WhenOneFileFailsToDownload()
     {
         // Arrange

@@ -1,7 +1,7 @@
 ---
 name: "CuriousApes-MediathekView-Downloader"
 guid: "b24a1e41-befb-455c-8417-69b89f25c335"
-version: "0.0.0.55"
+version: "0.0.0.56"
 targetAbi: "12.0.0.0"
 framework: "net10.0"
 overview: "Sucht und lädt Inhalte aus den Mediatheken über die MediathekViewWeb-API. Community-Fork mit zusätzlichen Funktionen (Nebenspur-Erkennung, Originalversion-Sprachauflösung, Sender-übergreifende Tonspur-Gruppierung)."
@@ -18,6 +18,16 @@ artifacts:
 - "MediathekView.Api.CuriousApe2020Fork.dll"
 
 changelog: >
+  Fehlerbehebungen bei "Duplikate auch am Sendedatum erkennen": tvshow.nfo
+  und season.nfo zaehlten als Folge - eine Folge vom Tag der Erstausstrahlung
+  der Serie (meist Folge 1) galt dann als schon vorhanden und wurde nie
+  geladen. Ein so erkanntes Duplikat stand ohne Dateiendung im Verlauf.
+  Steht im Titel vor dem Sendedatum eine andere Zahl mit Punkt ("3. Liga
+  2024 ... vom 5. Mai 2024"), wurde das Datum nicht gefunden.
+  Bleiben bei einer besseren Fassung beide Versionen, behalten beide das
+  Vorschaubild; bisher blieb es unter dem alten Namen ohne Video liegen.
+
+  Zuvor in 0.0.0.55:
   Fehlerbehebung: die Plugin-Seite blieb manchmal leer, bis man die Seite
   im Browser neu lud. Jellyfin baut Seiten beim Navigieren neu auf; das
   Plugin hing nur an der ersten Seite und baute sich auf den neuen nicht

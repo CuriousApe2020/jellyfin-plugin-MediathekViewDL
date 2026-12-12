@@ -36,6 +36,18 @@ public class LocalAiredDates
 
         var options = new EnumerationOptions { RecurseSubdirectories = true, IgnoreInaccessible = true };
         var files = Directory.EnumerateFiles(directory, "*", options).ToList();
+        var videos = files
+            .Where(f => _mediaExtensions.Contains(Path.GetExtension(f), StringComparer.OrdinalIgnoreCase))
+            .ToList();
+
+        // The video an NFO belongs to, so a duplicate points at the file itself rather than at a
+        // base name without extension (it ends up as the download path in the history).
+        var videoByKey = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+        foreach (var video in videos)
+        {
+            videoByKey.TryAdd(BaseKey(video), video);
+        }
+
         var withNfo = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
 
         foreach (var nfo in files.Where(f => f.EndsWith(".nfo", StringComparison.OrdinalIgnoreCase)))
@@ -45,17 +57,16 @@ public class LocalAiredDates
             {
                 var key = BaseKey(nfo);
                 withNfo.Add(key);
-                result.Add(date.Value, key);
+                result.Add(date.Value, videoByKey.GetValueOrDefault(key, key));
             }
         }
 
         // Videos without a usable NFO: a date in the file name ("… vom 5. Juli 2023").
-        foreach (var video in files.Where(f => _mediaExtensions.Contains(Path.GetExtension(f), StringComparer.OrdinalIgnoreCase)))
+        foreach (var video in videos)
         {
-            var key = BaseKey(video);
-            if (!withNfo.Contains(key) && BroadcastDate.FromText(Path.GetFileNameWithoutExtension(video)) is DateOnly date)
+            if (!withNfo.Contains(BaseKey(video)) && BroadcastDate.FromText(Path.GetFileNameWithoutExtension(video)) is DateOnly date)
             {
-                result.Add(date, key);
+                result.Add(date, video);
             }
         }
 
@@ -72,7 +83,7 @@ public class LocalAiredDates
         var key = BaseKey(path);
         lock (_lock)
         {
-            _byDate.TryAdd(date, key);
+            _byDate.TryAdd(date, path);
             _byVideo[key] = date;
         }
     }
@@ -119,7 +130,10 @@ public class LocalAiredDates
             return BroadcastDate.FromText(Path.GetFileNameWithoutExtension(nfoPath));
         }
 
-        if (root is null)
+        // Only the NFO of an episode or film: "tvshow.nfo" and "season.nfo" carry the premiere of
+        // the whole series or season, which is usually also the day episode 1 was broadcast - that
+        // episode would count as already on disk.
+        if (root is null || root.Name.LocalName is not ("episodedetails" or "movie"))
         {
             return null;
         }

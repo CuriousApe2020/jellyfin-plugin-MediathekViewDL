@@ -90,6 +90,17 @@ public static partial class VersionUpgradeFiles
                 File.Copy(nfo, Path.Combine(directory, newBase + ".nfo"));
             }
 
+            // The preview image shows the same broadcast: the better version gets a copy, the old one
+            // keeps its own under the new name.
+            foreach (var thumb in Directory.EnumerateFiles(directory, oldBase + "-thumb.*").ToList())
+            {
+                var newThumb = Path.Combine(directory, newBase + Path.GetFileName(thumb)[oldBase.Length..]);
+                if (!File.Exists(newThumb))
+                {
+                    File.Copy(thumb, newThumb);
+                }
+            }
+
             var languageVersions = plan.OldFiles.Where(f => Path.GetFileName(f).StartsWith(oldBase + " - ", StringComparison.Ordinal)).ToList();
             RenameByPrefix(directory, oldBase, oldLabelled, languageVersions, logger);
         }
@@ -117,7 +128,7 @@ public static partial class VersionUpgradeFiles
 
     /// <summary>
     /// Renames the files of one version to another base name: "Film - 1080p.deu.ttml" to
-    /// "Film.deu.ttml" and so on. Files with the base followed by "." or " [" belong to it, files with
+    /// "Film.deu.ttml" and so on. Files with the base followed by ".", " [" or "-thumb." belong to it, files with
     /// " - " only when listed (that pattern is also how other versions are named).
     /// </summary>
     /// <returns>Old path to new path for every file moved.</returns>
@@ -131,6 +142,7 @@ public static partial class VersionUpgradeFiles
                 return string.Equals(Path.GetFileNameWithoutExtension(f), fromBase, StringComparison.Ordinal)
                     || name.StartsWith(fromBase + ".", StringComparison.Ordinal)
                     || name.StartsWith(fromBase + " [", StringComparison.Ordinal)
+                    || name.StartsWith(fromBase + "-thumb.", StringComparison.Ordinal)
                     || (alsoWithDash is null
                         ? name.StartsWith(fromBase + " - ", StringComparison.Ordinal)
                         : alsoWithDash.Contains(f, StringComparer.Ordinal));

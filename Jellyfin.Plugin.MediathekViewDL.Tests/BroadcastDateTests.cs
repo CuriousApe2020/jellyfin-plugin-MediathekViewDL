@@ -28,6 +28,7 @@ public class BroadcastDateTests
     [InlineData("Schulze & Schultze oder \"Der doppelte Horst\" - Die Trödel-Show vom 17. Oktober 2024", 2024, 10, 17)]
     [InlineData("Bares für Rares vom 5. Juli 2023 - Die Trödel-Show mit Horst Lichter", 2023, 7, 5)]
     [InlineData("Bares für Rares vom 8. März 2023", 2023, 3, 8)]
+    [InlineData("3. Liga 2024 - Zusammenfassung vom 5. Mai 2024", 2024, 5, 5)]
     [InlineData("Folge vom 17.10.2024", 2024, 10, 17)]
     public void FromText_ShouldReadGermanDates(string text, int y, int m, int d)
     {
@@ -112,6 +113,26 @@ public class LocalAiredDatesTests : IDisposable
         Assert.True(dates.TryGetDateOf(Path.Combine(season, "S2024E187 - Zwei Automaten.mkv"), out var day));
         Assert.Equal(new DateOnly(2024, 10, 18), day);
         Assert.False(dates.TryGetByDate(new DateOnly(2024, 10, 17), out _));
+    }
+
+    [Fact]
+    public void Scan_ShouldIgnoreSeriesAndSeasonNfo_AndPointAtTheVideo()
+    {
+        // Arrange: the series premiered on the day episode 1 was broadcast - which is not on disk.
+        var season = Path.Combine(_directory, "Staffel 2024");
+        File.WriteAllText(Path.Combine(_directory, "tvshow.nfo"), "<tvshow><title>Bares für Rares</title><premiered>2024-10-01</premiered></tvshow>");
+        File.WriteAllText(Path.Combine(season, "season.nfo"), "<season><premiered>2024-10-02</premiered></season>");
+        File.WriteAllText(Path.Combine(season, "S2024E187 - Zwei Automaten.nfo"), "<episodedetails><aired>2024-10-18</aired></episodedetails>");
+        File.WriteAllText(Path.Combine(season, "S2024E187 - Zwei Automaten.mkv"), string.Empty);
+
+        // Act
+        var dates = LocalAiredDates.Scan(_directory);
+
+        // Assert
+        Assert.False(dates.TryGetByDate(new DateOnly(2024, 10, 1), out _));
+        Assert.False(dates.TryGetByDate(new DateOnly(2024, 10, 2), out _));
+        Assert.True(dates.TryGetByDate(new DateOnly(2024, 10, 18), out var path));
+        Assert.Equal(Path.Combine(season, "S2024E187 - Zwei Automaten.mkv"), path);
     }
 
     [Fact]
