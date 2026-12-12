@@ -46,6 +46,12 @@ public record BaseDownloadSettings
     public string? AdditionalSubtitleLanguages { get; init; }
 
     /// <summary>
+    /// Gets a value indicating whether a TTML subtitle (".ttml") is left out when the broadcaster offers
+    /// the same subtitle as WebVTT. Jellyfin does not read TTML, so the file would only take up space.
+    /// </summary>
+    public bool SkipTtmlSubtitles { get; init; } = true;
+
+    /// <summary>
     /// Gets a value indicating whether to download the full video for secondary audio languages.
     /// If false, only the audio track will be extracted for secondary languages.
     /// </summary>

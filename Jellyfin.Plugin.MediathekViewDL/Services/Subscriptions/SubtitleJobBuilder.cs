@@ -8,6 +8,7 @@ using Jellyfin.Plugin.MediathekViewDL.CuriousApe2020Fork.Configuration;
 using Jellyfin.Plugin.MediathekViewDL.CuriousApe2020Fork.Configuration.SubscriptionSettings;
 using Jellyfin.Plugin.MediathekViewDL.Services.Downloading.Clients;
 using Jellyfin.Plugin.MediathekViewDL.Services.Downloading.Models;
+using Jellyfin.Plugin.MediathekViewDL.Services.Library;
 using Jellyfin.Plugin.MediathekViewDL.Services.Media;
 using Jellyfin.Plugin.MediathekViewDL.Services.Metadata;
 using MediathekView.Api.Models;
@@ -24,6 +25,7 @@ public class SubtitleJobBuilder
 {
     private readonly IHlsSubtitleTrackReader _hlsReader;
     private readonly IArdSubtitleTrackReader _ardReader;
+    private readonly IUrlValidationService _urlValidation;
     private readonly ILogger<SubtitleJobBuilder> _logger;
 
     /// <summary>
@@ -31,11 +33,13 @@ public class SubtitleJobBuilder
     /// </summary>
     /// <param name="hlsReader">Reads the subtitle tracks a broadcaster's HLS stream offers.</param>
     /// <param name="ardReader">Reads the subtitle tracks ARD lists for an item.</param>
+    /// <param name="urlValidation">Checks whether a derived subtitle address exists.</param>
     /// <param name="logger">The logger.</param>
-    public SubtitleJobBuilder(IHlsSubtitleTrackReader hlsReader, IArdSubtitleTrackReader ardReader, ILogger<SubtitleJobBuilder> logger)
+    public SubtitleJobBuilder(IHlsSubtitleTrackReader hlsReader, IArdSubtitleTrackReader ardReader, IUrlValidationService urlValidation, ILogger<SubtitleJobBuilder> logger)
     {
         _hlsReader = hlsReader;
         _ardReader = ardReader;
+        _urlValidation = urlValidation;
         _logger = logger;
     }
 
@@ -82,9 +86,25 @@ public class SubtitleJobBuilder
             }
         }
 
+        // Jellyfin does not read TTML: the ".ttml" is dead weight when the same subtitle is there as
+        // WebVTT. That address is derived from the TTML one (MediathekView lists only one), so it is
+        // asked for first - a broadcaster without it keeps its TTML rather than ending up with none.
+        var skipTtml = false;
+        if (subscription.Download.SkipTtmlSubtitles
+            && item.SubtitleUrls.Any(s => s.Type == SubtitleType.TTML)
+            && item.SubtitleUrls.FirstOrDefault(s => s.Type == SubtitleType.WEBVTT) is { } webVtt)
+        {
+            skipTtml = await _urlValidation.ValidateUrlAsync(webVtt.Url, cancellationToken).ConfigureAwait(false);
+        }
+
         foreach (var sub in item.SubtitleUrls)
         {
             if (sub.Type == SubtitleType.Unknown)
+            {
+                continue;
+            }
+
+            if (skipTtml && sub.Type == SubtitleType.TTML)
             {
                 continue;
             }

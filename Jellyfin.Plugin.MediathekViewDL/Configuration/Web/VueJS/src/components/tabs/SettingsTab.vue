@@ -55,6 +55,7 @@ const defAudioLanguageMode = ref(0)
 const defSelectedAudioLanguages = ref('')
 const defSubtitleLanguageMode = ref(0)
 const defAdditionalSubtitleLanguages = ref('')
+const defSkipTtmlSubtitles = ref(true)
 const defDownloadFullVideoSecondaryAudio = ref(false)
 const defDetectUndetectedSecondaryAudio = ref(false)
 const defDetectCrossResultAudioVariants = ref(false)
@@ -227,6 +228,7 @@ async function loadConfig() {
     defSelectedAudioLanguages.value = defDl.SelectedAudioLanguages ?? ''
     defSubtitleLanguageMode.value = toEnumValue(defDl.SubtitleLanguageMode, SUBTITLE_LANGUAGE_MODE, 0)
     defAdditionalSubtitleLanguages.value = defDl.AdditionalSubtitleLanguages ?? ''
+    defSkipTtmlSubtitles.value = defDl.SkipTtmlSubtitles ?? true
     defDownloadFullVideoSecondaryAudio.value = defDl.DownloadFullVideoForSecondaryAudio ?? false
     defDetectUndetectedSecondaryAudio.value = defDl.DetectUndetectedSecondaryAudio ?? false
     defDetectCrossResultAudioVariants.value = defDl.DetectCrossResultAudioVariants ?? false
@@ -335,6 +337,7 @@ async function saveConfig() {
         SelectedAudioLanguages: defSelectedAudioLanguages.value,
         SubtitleLanguageMode: defSubtitleLanguageMode.value,
         AdditionalSubtitleLanguages: defAdditionalSubtitleLanguages.value,
+        SkipTtmlSubtitles: defSkipTtmlSubtitles.value,
         DownloadFullVideoForSecondaryAudio: defDownloadFullVideoSecondaryAudio.value,
         DetectUndetectedSecondaryAudio: defDetectUndetectedSecondaryAudio.value,
         DetectCrossResultAudioVariants: defDetectCrossResultAudioVariants.value,
@@ -809,6 +812,10 @@ onMounted(() => {
             <label><input v-model="defSubtitleLanguageMode" type="radio" :value="1"> Zusätzlich diese Sprachen</label>
             <input v-model="defAdditionalSubtitleLanguages" :disabled="defSubtitleLanguageMode !== 1" type="text" class="field-input" placeholder="ISO-Codes, mit Komma getrennt - z.B. deu, eng">
             <p class="field-desc">Zusätzlich die hier eingetragenen Sprachen, falls vorhanden - z.B. <code>deu</code>, damit es zu jeder Originalversion auch deutsche Untertitel gibt.</p>
+          </div>
+          <div class="checkbox-field">
+            <label><input v-model="defSkipTtmlSubtitles" type="checkbox"> TTML-Untertitel weglassen, wenn es sie auch als WebVTT gibt</label>
+            <p class="field-desc">ZDF und andere Sender bieten denselben Untertitel oft in zwei Formaten an. Jellyfin kann TTML (<code>.ttml</code>) nicht anzeigen, nur WebVTT (<code>.vtt</code>) - die TTML-Datei wäre überflüssig. Gibt es einen Untertitel nur als TTML, wird er weiterhin geladen.</p>
           </div>
           <div class="checkbox-field">
             <label><input v-model="defAlwaysCreateSubfolder" type="checkbox"> Unterordner für Abo erstellen</label>
