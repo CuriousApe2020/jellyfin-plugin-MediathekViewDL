@@ -20,6 +20,16 @@ public static class EpisodeAirDate
         return DateOnly.FromDateTime(TimeZoneInfo.ConvertTimeFromUtc(utc, _germanTime));
     }
 
+    /// <summary>
+    /// Converts a broadcast time to German local time: MediathekView's timestamps are UTC.
+    /// </summary>
+    /// <param name="airDate">The broadcast time.</param>
+    /// <returns>The German local time.</returns>
+    public static DateTime ToGermanTime(DateTimeOffset airDate)
+    {
+        return TimeZoneInfo.ConvertTime(airDate, _germanTime).DateTime;
+    }
+
     private static TimeZoneInfo FindGermanTimeZone()
     {
         foreach (var id in new[] { "Europe/Berlin", "W. Europe Standard Time" })

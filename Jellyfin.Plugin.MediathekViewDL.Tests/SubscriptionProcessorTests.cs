@@ -1071,6 +1071,134 @@ namespace Jellyfin.Plugin.MediathekViewDL.Tests
             Assert.Equal("deu", downloadItem.Language);
         }
 
+        [Theory]
+        [InlineData(true, "/tmp/TestSub/S01E01 - Title [AD].deu.mka")]
+        [InlineData(false, "/tmp/TestSub/S01E01 - Title.deu.mka")]
+        public async Task GetJobsForSubscriptionAsync_ShouldAttachAccessibleAudio_ToExistingEpisodeInTheSameLanguage(bool audioDescription, string expectedPath)
+        {
+            // Arrange: the German episode is on disk; its audio description / "klare Sprache" version
+            // shows up - the same episode number and the same language, but another track.
+            var subscription = new Subscription
+            {
+                Name = "TestSub",
+                Download = new DownloadSettings { EnhancedDuplicateDetection = true },
+                Accessibility = new AccessibilitySettings
+                {
+                    AllowAudioDescription = true,
+                    DownloadClearSpeech = true,
+                    AddAudioDescriptionToExistingEpisodes = true,
+                    AddClearSpeechToExistingEpisodes = true
+                }
+            };
+            var item = new ResultItem { Id = "789", Title = "Title", UrlVideo = "http://test.com/video_ad.mp4" };
+            var resultChannels = new ResultChannels
+            {
+                Results = new Collection<ResultItem> { item },
+                QueryInfo = new QueryInfo { TotalResults = 1 }
+            };
+            _apiClientMock.Setup(x => x.SearchAsync(It.IsAny<ApiQueryDto>(), It.IsAny<CancellationToken>()))
+                .ReturnsAsync(resultChannels.ToDto(new ApiQueryDto(), false));
+            _videoParserMock.Setup(x => x.ParseVideoInfo(It.IsAny<string>(), It.IsAny<string>(), It.IsAny<string>()))
+                .Returns(new VideoInfo { Title = "Title", SeasonNumber = 1, EpisodeNumber = 1, Language = "deu", HasAudiodescription = audioDescription, HasClearLanguage = !audioDescription });
+            _fileNameBuilderServiceMock.Setup(x => x.GetSubscriptionBaseDirectory(It.IsAny<Subscription>(), It.IsAny<DownloadContext>()))
+                .Returns("/tmp/TestSub");
+            var localCache = new LocalEpisodeCache();
+            localCache.Add(1, 1, null, "/tmp/TestSub/S01E01 - Title.mkv", "deu");
+            _localMediaScannerMock.Setup(x => x.ScanDirectory("/tmp/TestSub", "TestSub")).Returns(localCache);
+
+            // Act
+            var jobs = await _processor.GetJobsForSubscriptionAsync(subscription, false, CancellationToken.None);
+
+            // Assert
+            var job = Assert.Single(jobs);
+            var downloadItem = Assert.Single(job.DownloadItems);
+            Assert.Equal(DownloadType.AudioExtraction, downloadItem.JobType);
+            Assert.Equal(expectedPath, downloadItem.DestinationPath);
+            Assert.Equal(audioDescription, downloadItem.IsAudioDescription);
+        }
+
+        [Fact]
+        public async Task GetJobsForSubscriptionAsync_ShouldSkipAudioDescription_WhenItsTrackIsAlreadyNextToTheEpisode()
+        {
+            // Arrange
+            var dir = Path.Combine(Path.GetTempPath(), $"ad_{Guid.NewGuid():N}");
+            Directory.CreateDirectory(dir);
+            File.WriteAllText(Path.Combine(dir, "S01E01 - Title [AD].deu.mka"), "ad");
+            try
+            {
+                var subscription = new Subscription
+                {
+                    Name = "TestSub",
+                    Download = new DownloadSettings { EnhancedDuplicateDetection = true },
+                    Accessibility = new AccessibilitySettings { AllowAudioDescription = true, AddAudioDescriptionToExistingEpisodes = true }
+                };
+                var item = new ResultItem { Id = "789", Title = "Title", UrlVideo = "http://test.com/video_ad.mp4" };
+                var resultChannels = new ResultChannels
+                {
+                    Results = new Collection<ResultItem> { item },
+                    QueryInfo = new QueryInfo { TotalResults = 1 }
+                };
+                _apiClientMock.Setup(x => x.SearchAsync(It.IsAny<ApiQueryDto>(), It.IsAny<CancellationToken>()))
+                    .ReturnsAsync(resultChannels.ToDto(new ApiQueryDto(), false));
+                _videoParserMock.Setup(x => x.ParseVideoInfo(It.IsAny<string>(), It.IsAny<string>(), It.IsAny<string>()))
+                    .Returns(new VideoInfo { Title = "Title", SeasonNumber = 1, EpisodeNumber = 1, Language = "deu", HasAudiodescription = true });
+                _fileNameBuilderServiceMock.Setup(x => x.GetSubscriptionBaseDirectory(It.IsAny<Subscription>(), It.IsAny<DownloadContext>()))
+                    .Returns(dir);
+                var localCache = new LocalEpisodeCache();
+                localCache.Add(1, 1, null, Path.Combine(dir, "S01E01 - Title.mkv"), "deu");
+                localCache.Add(1, 1, null, Path.Combine(dir, "S01E01 - Title [AD].deu.mka"), "deu", isSidecarAudio: true);
+                _localMediaScannerMock.Setup(x => x.ScanDirectory(dir, "TestSub")).Returns(localCache);
+
+                // Act
+                var jobs = await _processor.GetJobsForSubscriptionAsync(subscription, false, CancellationToken.None);
+
+                // Assert
+                Assert.Empty(jobs);
+            }
+            finally
+            {
+                Directory.Delete(dir, recursive: true);
+            }
+        }
+
+        [Fact]
+        public async Task GetJobsForSubscriptionAsync_ShouldAppendGermanBroadcastTime_NotUtc()
+        {
+            // Arrange: 18:15 UTC on 5 July is 20:15 in Germany (summer time).
+            var subscription = new Subscription
+            {
+                Name = "TestSub",
+                Metadata = new MetadataSettings { AppendDateToTitle = true, AppendTimeToTitle = true }
+            };
+            var item = new ResultItem
+            {
+                Id = "1",
+                Title = "Nachrichten",
+                UrlVideo = "http://test.com/video.mp4",
+                Timestamp = new DateTimeOffset(2024, 7, 5, 18, 15, 0, TimeSpan.Zero).ToUnixTimeSeconds()
+            };
+            var resultChannels = new ResultChannels
+            {
+                Results = new Collection<ResultItem> { item },
+                QueryInfo = new QueryInfo { TotalResults = 1 }
+            };
+            _apiClientMock.Setup(x => x.SearchAsync(It.IsAny<ApiQueryDto>(), It.IsAny<CancellationToken>()))
+                .ReturnsAsync(resultChannels.ToDto(new ApiQueryDto(), false));
+            _videoParserMock.Setup(x => x.ParseVideoInfo(It.IsAny<string>(), It.IsAny<string>(), It.IsAny<string>()))
+                .Returns(new VideoInfo { Title = "Nachrichten", Language = "deu" });
+
+            // Act
+            var eligible = new List<(ResultItemDto Item, VideoInfo VideoInfo)>();
+            await foreach (var entry in _processor.GetEligibleItemsAsync(subscription, CancellationToken.None))
+            {
+                eligible.Add(entry);
+            }
+
+            // Assert
+            var (_, info) = Assert.Single(eligible);
+            Assert.Equal("Nachrichten - 2024-07-05 20-15", info.Title);
+        }
+
         [Fact]
         public async Task GetJobsForSubscriptionAsync_ShouldNotReAttachAudio_WhenThatLanguageIsAlreadyPresent()
         {

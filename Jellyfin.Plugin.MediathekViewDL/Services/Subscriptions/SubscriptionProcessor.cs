@@ -319,9 +319,12 @@ public class SubscriptionProcessor : ISubscriptionProcessor
             {
                 var suffixParts = new List<string>();
 
+                // The time the viewer saw in the programme guide, not UTC (one or two hours off).
+                var airTime = EpisodeAirDate.ToGermanTime(item.Timestamp);
+
                 if (subscription.Metadata.AppendDateToTitle)
                 {
-                    var dateStr = item.Timestamp.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture);
+                    var dateStr = airTime.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture);
                     if (!tempVideoInfo.Title.Contains(dateStr, StringComparison.OrdinalIgnoreCase))
                     {
                         suffixParts.Add(dateStr);
@@ -331,7 +334,7 @@ public class SubscriptionProcessor : ISubscriptionProcessor
                 if (subscription.Metadata.AppendTimeToTitle)
                 {
                     // using HH-mm because : is invalid in filenames
-                    var timeStr = item.Timestamp.ToString("HH-mm", CultureInfo.InvariantCulture);
+                    var timeStr = airTime.ToString("HH-mm", CultureInfo.InvariantCulture);
                     if (!tempVideoInfo.Title.Contains(timeStr, StringComparison.OrdinalIgnoreCase))
                     {
                         suffixParts.Add(timeStr);
@@ -461,10 +464,6 @@ public class SubscriptionProcessor : ISubscriptionProcessor
     }
 
     /// <summary>
-    /// Adds a quality-upgrade job for each already downloaded item that is now reachable in a better
-    /// quality of the same length. Only when the subscription asks for it.
-    /// </summary>
-    /// <summary>
     /// Tells the jobs of a run apart for the log: new downloads, quality upgrades (replacing files
     /// already on disk) and checks whether an audio track file is in sync with its video.
     /// </summary>
@@ -478,6 +477,10 @@ public class SubscriptionProcessor : ISubscriptionProcessor
         return (jobs.Count - trackChecks - upgrades, upgrades, trackChecks);
     }
 
+    /// <summary>
+    /// Adds a quality-upgrade job for each already downloaded item that is now reachable in a better
+    /// quality. Only when the subscription asks for it.
+    /// </summary>
     private async Task AddQualityUpgradesAsync(Subscription subscription, List<KnownDownload> downloadedItems, List<DownloadJob> jobs, CancellationToken cancellationToken)
     {
         if (!subscription.Download.UpgradeQuality)
@@ -652,8 +655,12 @@ public class SubscriptionProcessor : ISubscriptionProcessor
         }
 
         // Already there - either as the existing video's own audio or as a track added on an earlier
-        // run. Without this the same track would be re-fetched on every single pass.
-        if (existingLanguages.Contains(language, StringComparer.OrdinalIgnoreCase))
+        // run. Without this the same track would be re-fetched on every single pass. Audio description
+        // and "klare Sprache" speak the video's own language, so only their own file tells.
+        var destination = AccessibleTrackPath(existingVideoPath, tempVideoInfo) ?? Path.ChangeExtension(existingVideoPath, null) + "." + language + ".mka";
+        if (kind == SecondaryAudioKind.OriginalVersion
+            ? existingLanguages.Contains(language, StringComparer.OrdinalIgnoreCase)
+            : File.Exists(destination))
         {
             return null;
         }
@@ -663,9 +670,6 @@ public class SubscriptionProcessor : ISubscriptionProcessor
         {
             return null;
         }
-
-        var kindTag = tempVideoInfo.HasAudiodescription ? " [AD]" : string.Empty;
-        var destination = Path.ChangeExtension(existingVideoPath, null) + kindTag + "." + language + ".mka";
 
         _logger.LogInformation(
             "Attaching '{Language}' audio of '{Title}' to the existing episode '{ExistingPath}' instead of downloading a second video.",
@@ -794,6 +798,13 @@ public class SubscriptionProcessor : ISubscriptionProcessor
         if (audioOnlyJob != null)
         {
             return audioOnlyJob;
+        }
+
+        // Let through by the duplicate check only to be attached; when that does not happen (already
+        // there, language not stored, no URL) it must not become a second video of the episode.
+        if (localEpisodeCache != null && AttachesAccessibleTrack(subscription, tempVideoInfo) && localEpisodeCache.TryGetEpisodeVideo(tempVideoInfo, out _, out _))
+        {
+            return null;
         }
 
         var (videoUrl, videoUrlFallbacks) = await GetUrlCandidate(item, subscription, cancellationToken).ConfigureAwait(false);
@@ -1318,6 +1329,32 @@ public class SubscriptionProcessor : ISubscriptionProcessor
     }
 
     /// <summary>
+    /// Tells whether an audio description or "klare Sprache" item is to be attached to its episode
+    /// on disk rather than downloaded as a video of its own.
+    /// </summary>
+    private static bool AttachesAccessibleTrack(Subscription subscription, VideoInfo videoInfo) => videoInfo switch
+    {
+        { HasAudiodescription: true } => subscription.Accessibility.AllowAudioDescription && subscription.Accessibility.AddAudioDescriptionToExistingEpisodes,
+        { HasClearLanguage: true } => subscription.Accessibility.DownloadClearSpeech && subscription.Accessibility.AddClearSpeechToExistingEpisodes,
+        _ => false
+    };
+
+    /// <summary>
+    /// Where an audio description ("Title [AD].deu.mka") or "klare Sprache" track ("Title.deu.mka")
+    /// of <paramref name="videoInfo"/> goes next to <paramref name="videoPath"/>; null for other items.
+    /// </summary>
+    private static string? AccessibleTrackPath(string videoPath, VideoInfo videoInfo)
+    {
+        if (!videoInfo.HasAudiodescription && !videoInfo.HasClearLanguage)
+        {
+            return null;
+        }
+
+        var language = string.IsNullOrWhiteSpace(videoInfo.Language) ? "deu" : videoInfo.Language;
+        return Path.ChangeExtension(videoPath, null) + (videoInfo.HasAudiodescription ? " [AD]" : string.Empty) + "." + language + ".mka";
+    }
+
+    /// <summary>
     /// Looks for a file already on disk that is this item, first by episode numbering and then by
     /// the exact path this item would be downloaded to.
     /// </summary>
@@ -1436,6 +1473,18 @@ public class SubscriptionProcessor : ISubscriptionProcessor
                 numberedDay.ToString("dd.MM.yyyy", CultureInfo.InvariantCulture),
                 tempVideoInfo.SeasonNumber,
                 tempVideoInfo.EpisodeNumber);
+            localMatch = null;
+        }
+
+        // An audio description or "klare Sprache" version shares number and language with the
+        // episode on disk - that is the video it gets attached to, not a duplicate of it. Only its own
+        // file next to that video makes it one.
+        if (localMatch is { OnDisk: true }
+            && localEpisodeCache != null
+            && AttachesAccessibleTrack(subscription, tempVideoInfo)
+            && localEpisodeCache.TryGetEpisodeVideo(tempVideoInfo, out var episodeVideo, out _)
+            && !File.Exists(AccessibleTrackPath(episodeVideo, tempVideoInfo)))
+        {
             localMatch = null;
         }
 
