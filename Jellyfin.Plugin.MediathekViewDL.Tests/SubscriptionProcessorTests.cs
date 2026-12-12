@@ -959,7 +959,7 @@ namespace Jellyfin.Plugin.MediathekViewDL.Tests
                 .Returns("/tmp/TestSub");
 
             _undefinedAudioLanguageBackfillMock
-                .Setup(x => x.BackfillAsync("/tmp/TestSub", "eng", true, It.IsAny<CancellationToken>()))
+                .Setup(x => x.BackfillAsync("/tmp/TestSub", "eng", true, It.IsAny<IReadOnlyDictionary<string, string>?>(), It.IsAny<CancellationToken>()))
                 .Callback(() => calls.Add("backfill"))
                 .ReturnsAsync(2);
 
@@ -1003,7 +1003,7 @@ namespace Jellyfin.Plugin.MediathekViewDL.Tests
                 .Returns("/tmp/TestSub");
 
             _undefinedAudioLanguageBackfillMock
-                .Setup(x => x.BackfillAsync(It.IsAny<string>(), It.IsAny<string>(), It.IsAny<bool>(), It.IsAny<CancellationToken>()))
+                .Setup(x => x.BackfillAsync(It.IsAny<string>(), It.IsAny<string>(), It.IsAny<bool>(), It.IsAny<IReadOnlyDictionary<string, string>?>(), It.IsAny<CancellationToken>()))
                 .ReturnsAsync(0);
 
             _localMediaScannerMock

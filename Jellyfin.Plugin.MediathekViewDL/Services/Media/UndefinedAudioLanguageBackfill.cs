@@ -34,7 +34,7 @@ public class UndefinedAudioLanguageBackfill : IUndefinedAudioLanguageBackfill
     }
 
     /// <inheritdoc/>
-    public async Task<int> BackfillAsync(string? directory, string? languageCode, bool recursive, CancellationToken cancellationToken)
+    public async Task<int> BackfillAsync(string? directory, string? languageCode, bool recursive, IReadOnlyDictionary<string, string>? sourceOfFile, CancellationToken cancellationToken)
     {
         if (string.IsNullOrWhiteSpace(directory)
             || OriginalVersionLanguagePolicy.IsUndefined(languageCode)
@@ -68,9 +68,11 @@ public class UndefinedAudioLanguageBackfill : IUndefinedAudioLanguageBackfill
             if (File.Exists(destination))
             {
                 // The track already exists in the real language - a leftover from an earlier run,
-                // which Jellyfin lists as a second, "undetermined" track. Of the same length it is the
-                // same version: the subscription says its original version is in this language.
-                if (await IsSameLengthAsync(source, destination, cancellationToken).ConfigureAwait(false))
+                // which Jellyfin lists as a second, "undetermined" track. It goes only when it is the
+                // same audio: from the same search result (versions in different languages of one
+                // film last equally long, so the length alone does not tell) and of the same length.
+                if (IsSameSource(source, destination, sourceOfFile)
+                    && await IsSameLengthAsync(source, destination, cancellationToken).ConfigureAwait(false))
                 {
                     File.Delete(source);
                     removed++;
@@ -81,10 +83,10 @@ public class UndefinedAudioLanguageBackfill : IUndefinedAudioLanguageBackfill
                     continue;
                 }
 
-                // Of another length (or not measurable) it may be something else: left alone rather
-                // than deleting a file the user still has. Debug only - this comes up on every run.
+                // From another result, of another length or not measurable: it may be something else,
+                // left alone rather than deleting a file the user still has. Debug only - every run.
                 _logger.LogDebug(
-                    "Leaving '{Source}' as is: '{Destination}' already exists and is not of the same length.",
+                    "Leaving '{Source}' as is: '{Destination}' already exists and is not shown to be the same audio.",
                     source,
                     destination);
                 continue;
@@ -108,6 +110,13 @@ public class UndefinedAudioLanguageBackfill : IUndefinedAudioLanguageBackfill
         // Removed files count too: the caller then knows the library changed under the scanner.
         return updated + removed;
     }
+
+    private static bool IsSameSource(string first, string second, IReadOnlyDictionary<string, string>? sourceOfFile) =>
+        sourceOfFile is not null
+        && sourceOfFile.TryGetValue(first, out var a)
+        && sourceOfFile.TryGetValue(second, out var b)
+        && !string.IsNullOrEmpty(a)
+        && string.Equals(a, b, StringComparison.Ordinal);
 
     /// <summary>
     /// Tells whether two audio files last equally long, within a second.

@@ -226,12 +226,24 @@ public class SubscriptionProcessor : ISubscriptionProcessor
         }
 
         var baseDirectory = _fileNameBuilderService.GetSubscriptionBaseDirectory(subscription, DownloadContext.Subscription);
+        var history = await _downloadHistoryRepository.GetBySubscriptionIdAsync(subscription.Id).ConfigureAwait(false);
+
+        // Which search result each file came from: a leftover "*.und.mka" is only removed next to a
+        // named track from the same result.
+        var sourceOfFile = new Dictionary<string, string>(StringComparer.Ordinal);
+        foreach (var entry in history ?? [])
+        {
+            if (!string.IsNullOrEmpty(entry.DownloadPath))
+            {
+                sourceOfFile[entry.DownloadPath] = entry.ItemId;
+            }
+        }
+
         var updated = await _undefinedAudioLanguageBackfill
-            .BackfillAsync(baseDirectory, configuredLanguage, recursive: true, cancellationToken)
+            .BackfillAsync(baseDirectory, configuredLanguage, recursive: true, sourceOfFile, cancellationToken)
             .ConfigureAwait(false);
 
         // Tracks built into the video are not found by walking for "*.und.mka": the history names them.
-        var history = await _downloadHistoryRepository.GetBySubscriptionIdAsync(subscription.Id).ConfigureAwait(false);
         var withUndefinedTrack = (history ?? [])
             .Select(e => EmbeddedAudioTrack.TryParse(e.DownloadPath, out var video, out var language) && OriginalVersionLanguagePolicy.IsUndefined(language) ? video : null)
             .OfType<string>()
