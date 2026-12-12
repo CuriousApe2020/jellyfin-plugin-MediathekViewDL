@@ -21,30 +21,43 @@ public static partial class BroadcastDate
     };
 
     /// <summary>
-    /// Gets the original broadcast day of an item: a date in its title ("… vom 17. Oktober 2024"),
-    /// otherwise the date in its video address (ZDF: ".../241017_1505_sendung_bfr/..."), otherwise
-    /// the day MediathekView lists it under.
+    /// Gets the original broadcast day of an item: the first of <see cref="CandidatesOf"/>.
     /// </summary>
     /// <param name="item">The item.</param>
     /// <returns>The broadcast day.</returns>
-    public static DateOnly OfItem(ResultItemDto item)
-    {
-        var fromTitle = FromText(item.Title);
-        if (fromTitle.HasValue)
-        {
-            return fromTitle.Value;
-        }
+    public static DateOnly OfItem(ResultItemDto item) => CandidatesOf(item)[0];
 
+    /// <summary>
+    /// Gets the days an item may have been first broadcast on, most reliable first: the date in
+    /// its video address (ZDF: ".../230117_1505_sendung_bfr/..." - the file of the first broadcast,
+    /// reused for every rerun), then a date in its title ("… vom 20. April 2024" - for ZDF reruns
+    /// often the day of a rerun, not of the first broadcast). Only when neither names a day, the
+    /// day MediathekView lists the item under.
+    /// </summary>
+    /// <param name="item">The item.</param>
+    /// <returns>One or more days, never empty.</returns>
+    public static IReadOnlyList<DateOnly> CandidatesOf(ResultItemDto item)
+    {
+        var days = new List<DateOnly>();
         foreach (var video in item.VideoUrls)
         {
-            var fromUrl = FromVideoUrl(video.Url);
-            if (fromUrl.HasValue)
+            if (FromVideoUrl(video.Url) is DateOnly fromUrl && !days.Contains(fromUrl))
             {
-                return fromUrl.Value;
+                days.Add(fromUrl);
             }
         }
 
-        return EpisodeAirDate.ToGermanDate(item.Timestamp.UtcDateTime);
+        if (FromText(item.Title) is DateOnly fromTitle && !days.Contains(fromTitle))
+        {
+            days.Add(fromTitle);
+        }
+
+        if (days.Count == 0)
+        {
+            days.Add(EpisodeAirDate.ToGermanDate(item.Timestamp.UtcDateTime));
+        }
+
+        return days;
     }
 
     /// <summary>

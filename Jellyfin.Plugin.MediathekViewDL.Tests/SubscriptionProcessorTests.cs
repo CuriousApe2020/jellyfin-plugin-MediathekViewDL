@@ -849,9 +849,9 @@ namespace Jellyfin.Plugin.MediathekViewDL.Tests
             Assert.Empty(jobs);
         }
 
-        private LocalEpisodeCache SetUpRerun(Subscription subscription, string title, VideoInfo videoInfo)
+        private LocalEpisodeCache SetUpRerun(Subscription subscription, string title, VideoInfo videoInfo, string videoUrl = "http://test.com/video.mp4")
         {
-            var item = new ResultItem { Id = "rerun", Title = title, UrlVideo = "http://test.com/video.mp4" };
+            var item = new ResultItem { Id = "rerun", Title = title, UrlVideo = videoUrl };
             var resultChannels = new ResultChannels
             {
                 Results = new Collection<ResultItem> { item },
@@ -886,6 +886,30 @@ namespace Jellyfin.Plugin.MediathekViewDL.Tests
                 "Schulze & Schultze oder \"Der doppelte Horst\" - Die Trödel-Show vom 17. Oktober 2024",
                 new VideoInfo { Title = "Schulze & Schultze", Language = "deu", SeasonNumber = 2024, EpisodeNumber = 190, IsShow = true });
             cache.AiredDates!.Add(new DateOnly(2024, 10, 17), "/tmp/Bares/Staffel 2024/S2024E187 - Schulze & Schultze.nfo");
+
+            // Act
+            var jobs = await _processor.GetJobsForSubscriptionAsync(subscription, false, CancellationToken.None);
+
+            // Assert
+            Assert.Empty(jobs);
+        }
+
+        [Fact]
+        public async Task GetJobsForSubscriptionAsync_ShouldSkipRerun_WhenOnlyTheAddressDayIsOnDisk()
+        {
+            // Arrange: the title names a later rerun day, the video address the first broadcast.
+            var subscription = new Subscription
+            {
+                Name = "Bares",
+                Download = new DownloadSettings { EnhancedDuplicateDetection = true, DetectDuplicatesByAirDate = true }
+            };
+            var cache = SetUpRerun(
+                subscription,
+                "Bares für Rares vom 20. April 2024 - Die Trödel-Show mit Horst Lichter (S2023/E10)",
+                new VideoInfo { Title = "Bares für Rares vom 20. April 2024", Language = "deu", SeasonNumber = 2023, EpisodeNumber = 10, IsShow = true },
+                "https://nrodlzdf-a.akamaihd.net/none/zdf/23/01/230117_1505_sendung_bfr/2/230117_1505_sendung_bfr_6660k_p37v17.mp4");
+            cache.Add(2023, 10, null, "/tmp/Bares/Staffel 2023/S2023E010 - Was soll das.mkv", "deu");
+            cache.AiredDates!.Add(new DateOnly(2023, 1, 17), "/tmp/Bares/Staffel 2023/S2023E010 - Was soll das.mkv");
 
             // Act
             var jobs = await _processor.GetJobsForSubscriptionAsync(subscription, false, CancellationToken.None);
