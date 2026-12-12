@@ -955,13 +955,22 @@ public class SubscriptionProcessor : ISubscriptionProcessor
             await _subtitleJobBuilder.AddSubtitlesAsync(subscription, downloadJob, item, videoUrl, paths, tempVideoInfo.Language, cancellationToken).ConfigureAwait(false);
         }
 
+        if (subscription.Metadata.SaveThumbnail && !string.IsNullOrWhiteSpace(item.UrlWebsite))
+        {
+            downloadJob.Thumbnail = new ThumbnailRequest(item.UrlWebsite, paths.MainFilePath);
+        }
+
         if (subscription.Metadata.CreateNfo)
         {
             var topic = string.IsNullOrWhiteSpace(subscription.Name) ? item.Topic : subscription.Name;
 
             downloadJob.NfoMetadata = new NfoDTO()
             {
-                Title = tempVideoInfo.Title,
+                // "Aus dem Titel entfernen" applies to the NFO title only - the episode title
+                // Jellyfin shows. The file name keeps the title as the broadcaster sent it.
+                Title = subscription.Metadata.KeepOriginalTitle
+                    ? tempVideoInfo.Title
+                    : TitleCleanup.RemoveParts(tempVideoInfo.Title, subscription.Metadata.TitleRemovals),
                 Description = item.Description,
                 Show = tempVideoInfo.SeasonNumber.HasValue ? topic : string.Empty,
                 Season = tempVideoInfo.SeasonNumber,
@@ -1350,6 +1359,17 @@ public class SubscriptionProcessor : ISubscriptionProcessor
     }
 
     /// <summary>
+    /// Tells whether an item was broadcast on a Saturday or Sunday, German local time.
+    /// </summary>
+    /// <param name="item">The item.</param>
+    /// <returns>True for a weekend broadcast.</returns>
+    internal static bool IsWeekendBroadcast(ResultItemDto item)
+    {
+        var day = EpisodeAirDate.ToGermanDate(item.Timestamp.UtcDateTime).DayOfWeek;
+        return day is DayOfWeek.Saturday or DayOfWeek.Sunday;
+    }
+
+    /// <summary>
     /// Applies filtering rules to determine if the item should be processed.
     /// </summary>
     /// <returns>True if the item passes all filters; otherwise, false.</returns>
@@ -1358,6 +1378,12 @@ public class SubscriptionProcessor : ISubscriptionProcessor
         if (tempVideoInfo == null)
         {
             _logger.LogDebug("Skipping item '{Title}' due to video info parsing failure.", item.Title);
+            return false;
+        }
+
+        if (subscription.Search.SkipWeekendBroadcasts && IsWeekendBroadcast(item))
+        {
+            _logger.LogDebug("Skipping item '{Title}' as it was broadcast on a weekend.", item.Title);
             return false;
         }
 

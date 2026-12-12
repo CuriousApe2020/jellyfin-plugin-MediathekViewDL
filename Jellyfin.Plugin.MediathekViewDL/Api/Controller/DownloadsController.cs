@@ -312,6 +312,10 @@ public class DownloadsController : ControllerBase
         };
 
         job.DownloadItems.Add(new DownloadItem { SourceUrl = videoUrl, DestinationPath = paths.MainFilePath, JobType = DownloadType.FFmpegDownload, CleanAudioTrackLabel = config.SubscriptionDefaults.DownloadSettings.CleanAudioTrackLabels });
+        if (config.SubscriptionDefaults.MetadataSettings.SaveThumbnail && !string.IsNullOrWhiteSpace(item.UrlWebsite))
+        {
+            job.Thumbnail = new ThumbnailRequest(item.UrlWebsite, paths.MainFilePath);
+        }
 
         await AddDetectedSecondaryAudioItemsAsync(job, item, videoUrl, paths.MainFilePath, config.SubscriptionDefaults.MetadataSettings, config.SubscriptionDefaults.DownloadSettings, config.SubscriptionDefaults.AccessibilitySettings).ConfigureAwait(false);
         await AddCrossResultAudioVariantItemsAsync(job, item, videoInfo, paths.MainFilePath, config.SubscriptionDefaults.MetadataSettings, config.SubscriptionDefaults.DownloadSettings, config.SubscriptionDefaults.AccessibilitySettings, HttpContext.RequestAborted).ConfigureAwait(false);
@@ -405,6 +409,10 @@ public class DownloadsController : ControllerBase
         };
 
         job.DownloadItems.Add(new DownloadItem { SourceUrl = videoUrl, DestinationPath = videoDestinationPath, JobType = DownloadType.FFmpegDownload, CleanAudioTrackLabel = config.SubscriptionDefaults.DownloadSettings.CleanAudioTrackLabels });
+        if (config.SubscriptionDefaults.MetadataSettings.SaveThumbnail && !string.IsNullOrWhiteSpace(item.UrlWebsite))
+        {
+            job.Thumbnail = new ThumbnailRequest(item.UrlWebsite, videoDestinationPath);
+        }
 
         if (!string.IsNullOrWhiteSpace(options.SecondaryAudioUrl))
         {

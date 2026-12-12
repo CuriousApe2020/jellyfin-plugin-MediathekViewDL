@@ -38,6 +38,11 @@ public class DownloadJob
     public NfoDTO? NfoMetadata { get; set; }
 
     /// <summary>
+    /// Gets or sets the broadcaster's preview image to store next to the video, if wanted.
+    /// </summary>
+    public ThumbnailRequest? Thumbnail { get; set; }
+
+    /// <summary>
     /// Gets or sets the media metadata that should be embedded into the resulting
     /// media files (matroska container via ffmpeg / .strm comment).
     /// </summary>

@@ -33,4 +33,10 @@ public record BaseSearchSettings
     /// Gets the maximum broadcast date for search results.
     /// </summary>
     public DateTimeOffset? MaxBroadcastDate { get; init; }
+
+    /// <summary>
+    /// Gets a value indicating whether broadcasts on Saturday or Sunday (German local time) are
+    /// skipped - for daily shows whose weekend airings are repeats of weekday episodes.
+    /// </summary>
+    public bool SkipWeekendBroadcasts { get; init; }
 }

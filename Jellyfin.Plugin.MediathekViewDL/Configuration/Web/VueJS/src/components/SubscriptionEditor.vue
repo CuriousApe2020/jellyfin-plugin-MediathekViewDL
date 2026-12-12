@@ -112,6 +112,11 @@ watch(() => props.subscription, (newVal) => {
         copy.Download.AdditionalSubtitleLanguages = copy.Download.AdditionalSubtitleLanguages ?? ''
         copy.Metadata.UndefinedOriginalVersionHandling = toEnumValue(copy.Metadata.UndefinedOriginalVersionHandling, UNDEFINED_OV_HANDLING, 1)
         copy.Metadata.BackfillAudioLanguages = copy.Metadata.BackfillAudioLanguages ?? true
+        copy.Metadata.TitleRemovals = copy.Metadata.TitleRemovals ?? ''
+        copy.Metadata.SaveThumbnail = copy.Metadata.SaveThumbnail ?? false
+        copy.Metadata.ThreeDigitEpisodeNumbers = copy.Metadata.ThreeDigitEpisodeNumbers ?? false
+        copy.Metadata.FileNameSuffix = copy.Metadata.FileNameSuffix ?? ''
+        copy.Search.SkipWeekendBroadcasts = copy.Search.SkipWeekendBroadcasts ?? false
         copy.Accessibility.DownloadClearSpeech = copy.Accessibility.DownloadClearSpeech ?? false
         copy.Accessibility.DownloadHearingImpairedSubtitles = copy.Accessibility.DownloadHearingImpairedSubtitles ?? true
         // Normalize quality settings for subscriptions created before the new options existed
@@ -296,6 +301,12 @@ function updateDate(target, field, value) {
                             <label>Max. Dauer (Minuten)</label>
                             <input v-model="editedSub.Search.MaxDurationMinutes" type="number" class="field-input">
                         </div>
+                    </div>
+                    <div class="checkbox-field">
+                        <label>
+                            <input v-model="editedSub.Search.SkipWeekendBroadcasts" type="checkbox"> Sendungen am Wochenende überspringen
+                        </label>
+                        <p class="field-desc">Lädt nichts, was an einem Samstag oder Sonntag gesendet wurde – z.B. für tägliche Sendungen, deren Wochenend-Termine Wiederholungen sind. Achtung: auch Wochenend-Specials werden dann nicht geladen.</p>
                     </div>
 
                     <hr>
@@ -563,6 +574,12 @@ function updateDate(target, field, value) {
                     </div>
                     <div class="checkbox-field">
                         <label>
+                            <input v-model="editedSub.Metadata.SaveThumbnail" type="checkbox"> Vorschaubild des Senders speichern
+                        </label>
+                        <p class="field-desc">Speichert das Vorschaubild der Sendung von der Mediathek-Seite (ZDF, ARD, arte, 3sat …) als <code>-thumb.jpg</code> neben dem Video. Jellyfin zeigt es als Episodenbild.</p>
+                    </div>
+                    <div class="checkbox-field">
+                        <label>
                             <input v-model="editedSub.Metadata.AppendDateToTitle" type="checkbox"> Datum an Titel anhängen
                         </label>
                         <p class="field-desc">Hängt das Sendedatum an den Titel an (z.B. "Titel - 2026-01-01") und erzwingt die Erkennung als Serie. Nützlich für Sendungen wie "Tagesschau in 100 Sekunden", die kein Release-Datum im Titel haben.</p>
@@ -580,6 +597,22 @@ function updateDate(target, field, value) {
                             <input v-model="editedSub.Metadata.KeepOriginalTitle" type="checkbox"> Originaltitel beibehalten
                         </label>
                         <p class="field-desc">Behält den Originaltitel bei und entfernt keine Informationen wie (AD), Gebärdensprache oder Episodennummern aus dem Titel.</p>
+                    </div>
+                    <div class="checkbox-field">
+                        <label>
+                            <input v-model="editedSub.Metadata.ThreeDigitEpisodeNumbers" type="checkbox"> Episodennummer dreistellig
+                        </label>
+                        <p class="field-desc">Dateinamen mit <code>S2026E005</code> statt <code>S2026E05</code> – für Sendungen mit mehr als 99 Folgen pro Staffel.</p>
+                    </div>
+                    <div v-if="!editedSub.Metadata.KeepOriginalTitle" class="field">
+                        <label class="field-label">Aus dem Titel entfernen</label>
+                        <textarea v-model="editedSub.Metadata.TitleRemovals" class="field-input" rows="3" placeholder="z.B. Die Trödel-Show mit Horst Lichter"></textarea>
+                        <p class="field-desc">Entfernt den Text <strong>nur aus dem Episodentitel in der .nfo</strong> – das ist der Titel, den Jellyfin anzeigt. Der Dateiname ist davon nicht betroffen und behält den Titel so, wie der Sender ihn liefert. Ein Eintrag pro Zeile; der Text wird samt Trennzeichen (" - ", " | ", ": ") entfernt, Groß-/Kleinschreibung egal. Gilt für neue Downloads.</p>
+                    </div>
+                    <div class="field">
+                        <label class="field-label">Zusatz am Dateinamen</label>
+                        <input v-model="editedSub.Metadata.FileNameSuffix" type="text" class="field-input" placeholder="z.B.  - Die Trödel-Show mit Horst Lichter">
+                        <p class="field-desc">Wird <strong>nur an den Dateinamen</strong> angehängt, nie an den Titel in der .nfo – so enden alle Dateinamen gleich. Endet der Titel schon mit diesem Text, wird er nicht noch einmal angehängt. Leerzeichen und Trennzeichen am Anfang gehören zum Zusatz, z.B. <code> - Die Trödel-Show mit Horst Lichter</code>.</p>
                     </div>
                 </div>
 

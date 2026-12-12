@@ -1,7 +1,7 @@
 ---
 name: "CuriousApes-MediathekView-Downloader"
 guid: "b24a1e41-befb-455c-8417-69b89f25c335"
-version: "0.0.0.48"
+version: "0.0.0.55"
 targetAbi: "12.0.0.0"
 framework: "net10.0"
 overview: "Sucht und lädt Inhalte aus den Mediatheken über die MediathekViewWeb-API. Community-Fork mit zusätzlichen Funktionen (Nebenspur-Erkennung, Originalversion-Sprachauflösung, Sender-übergreifende Tonspur-Gruppierung)."
@@ -22,11 +22,49 @@ changelog: >
   im Browser neu lud. Jellyfin baut Seiten beim Navigieren neu auf; das
   Plugin hing nur an der ersten Seite und baute sich auf den neuen nicht
   auf. Jetzt meldet es sich bei jeder Seite an, die Jellyfin erzeugt.
-
-  Zuvor in 0.0.0.47:
   Geaendert: in den Abo-Standardwerten steht "Nur wenn diese Tonspur
   verfuegbar ist" jetzt unter "Suche" statt unter "Barrierefreiheit" -
   wie im Abo selbst.
+
+  Zuvor in 0.0.0.51:
+  Fehlerbehebungen beim Vorschaubild: Ein Abbruch oder ein unerwarteter
+  Fehler beim Abruf des Bildes konnte die NFO einer fertig geladenen Folge
+  dauerhaft verhindern. Nennt eine Seite zuerst eine http-Adresse, wird bei
+  ausgeschaltetem HTTP die naechste https-Adresse genommen. Aus JSON-LD
+  wird das Bild der Sendung einem Senderlogo vorgezogen.
+  "Aus dem Titel entfernen" entfernt nur noch ganze Woerter ("Show" nicht
+  aus "Showtanz"). "Zusatz am Dateinamen" ohne fuehrendes Leerzeichen
+  bekommt eines.
+
+  Zuvor in 0.0.0.50:
+  Geaendert: "Aus dem Titel entfernen" wirkt nur noch auf den Episodentitel
+  in der NFO; der Dateiname behaelt den Titel, wie der Sender ihn liefert.
+  "Zusatz am Dateinamen" wird nicht mehr angehaengt, wenn der Titel schon
+  damit endet.
+
+  Zuvor in 0.0.0.49:
+  Neu im Abo: "Zusatz am Dateinamen" - fester Text nur im Dateinamen,
+  nicht im NFO-Titel (z.B. " - Die Trödel-Show mit Horst Lichter").
+  Neu im Abo (Suche): "Sendungen am Wochenende ueberspringen".
+  Entfernt: die Option "Sonderzeichen im Dateinamen behalten" aus 0.0.0.48.
+  Dateinamen ersetzen ? " : * < > | / \ wieder immer durch "_"; der
+  richtige Titel steht in der NFO.
+
+  Zuvor in 0.0.0.48:
+  Neu: Vorschaubild des Senders speichern (Abo, Metadaten; Standardwert
+  auch fuer manuelle Downloads). Das Vorschaubild von der Mediathek-Seite
+  der Sendung (ZDF, ARD, arte, 3sat ...) wird als "<Video>-thumb.jpg" neben
+  dem Video gespeichert; Jellyfin zeigt es als Episodenbild.
+  Neu im Abo (Metadaten): "Episodennummer dreistellig" (S2026E005) und
+  "Sonderzeichen im Dateinamen behalten" (? und " statt _; nur fuer
+  Linux-Dateisysteme).
+
+  Zuvor in 0.0.0.47:
+  Neu im Abo (Metadaten): "Aus dem Titel entfernen" - feste Textteile wie
+  " - Die Trödel-Show mit Horst Lichter" werden aus Dateiname und NFO-Titel
+  neuer Folgen entfernt.
+  NFO-Dateien von Episoden enthalten jetzt das Sendedatum (<aired>, deutscher
+  Kalendertag). Jellyfin uebernimmt es als Erstausstrahlung.
 
   Zuvor in 0.0.0.46:
   Verbessert anhand der ersten echten Pruefungen (79 alte Tonspuren:
