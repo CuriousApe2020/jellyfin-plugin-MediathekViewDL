@@ -256,4 +256,4 @@ Zeigt die Server-Logs an, gefiltert auf Plugin-Einträge.
 
 ---
 ## Letze Anpassung der Readme
-* Plugin: v0.0.0.66 (Fork)
+* Plugin: v0.0.0.67 (Fork)

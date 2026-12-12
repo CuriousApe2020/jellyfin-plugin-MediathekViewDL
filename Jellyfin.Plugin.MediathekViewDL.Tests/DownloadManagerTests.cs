@@ -264,6 +264,36 @@ public class DownloadManagerTests
     }
 
     [Fact]
+    public async Task ExecuteJobAsync_ShouldNameThePreviewImageInTheNfo()
+    {
+        // Arrange: the image next to the video (stored by the thumbnail step or there already).
+        var directory = Path.Combine(Path.GetTempPath(), $"nfothumb_{Guid.NewGuid():N}");
+        Directory.CreateDirectory(directory);
+        var videoPath = Path.Combine(directory, "S2026E229 - Folge.mkv");
+        var nfoPath = Path.Combine(directory, "S2026E229 - Folge.nfo");
+        var thumbPath = Path.Combine(directory, "S2026E229 - Folge-thumb.jpg");
+        await File.WriteAllTextAsync(thumbPath, "JPEG");
+        var job = CreateJob("https://zdf.de/video.mp4", videoPath, DownloadType.FFmpegDownload);
+        job.NfoMetadata = new NfoDTO { FilePath = nfoPath };
+        _validationServiceMock
+            .Setup(s => s.ValidateUrlAsync(It.IsAny<string>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(true);
+
+        try
+        {
+            // Act
+            await _downloadManager.ExecuteJobAsync(job, Mock.Of<IProgress<double>>(), CancellationToken.None);
+
+            // Assert
+            _nfoServiceMock.Verify(n => n.CreateNfo(It.Is<NfoDTO>(d => d.ThumbnailPath == thumbPath)), Times.Once());
+        }
+        finally
+        {
+            Directory.Delete(directory, recursive: true);
+        }
+    }
+
+    [Fact]
     public async Task ExecuteJobAsync_ShouldNotSaveThumbnail_WhenTheVideoFailed()
     {
         // Arrange

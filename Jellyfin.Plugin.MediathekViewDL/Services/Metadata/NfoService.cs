@@ -93,6 +93,12 @@ public class NfoService : INfoService
                 // root.Add(new XElement("studio", item.Studio));
             }
 
+            // Preview image, in the form Jellyfin's own NFO saver writes it (and reads it back).
+            if (!string.IsNullOrWhiteSpace(item.ThumbnailPath))
+            {
+                root.Add(new XElement("art", new XElement("poster", item.ThumbnailPath)));
+            }
+
             // Unique ID
             if (!string.IsNullOrWhiteSpace(item.Id) && !string.IsNullOrWhiteSpace(item.IdSource))
             {

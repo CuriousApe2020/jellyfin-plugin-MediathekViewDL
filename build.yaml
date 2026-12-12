@@ -1,7 +1,7 @@
 ---
 name: "CuriousApes-MediathekView-Downloader"
 guid: "b24a1e41-befb-455c-8417-69b89f25c335"
-version: "0.0.0.66"
+version: "0.0.0.67"
 targetAbi: "12.0.0.0"
 framework: "net10.0"
 overview: "Sucht und lädt Inhalte aus den Mediatheken über die MediathekViewWeb-API. Community-Fork mit zusätzlichen Funktionen (Nebenspur-Erkennung, Originalversion-Sprachauflösung, Sender-übergreifende Tonspur-Gruppierung)."
@@ -18,6 +18,11 @@ artifacts:
 - "MediathekView.Api.CuriousApe2020Fork.dll"
 
 changelog: >
+  Die NFO nennt jetzt das Vorschaubild ("<art><poster>…-thumb.jpg</poster></art>",
+  wie Jellyfin es selbst schreibt) - das gerade geladene oder ein schon
+  vorhandenes Bild neben der Folge.
+
+  Zuvor in 0.0.0.66:
   Fehlerbehebung "Duplikate auch am Sendedatum erkennen": Das ZDF benennt
   Wiederholungen teils nach einem spaeteren Wiederholungstag ("Bares fuer
   Rares vom 20. April 2024 ... (S2023/E10)"), die Video-Adresse nennt aber
