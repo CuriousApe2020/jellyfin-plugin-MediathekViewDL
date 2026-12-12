@@ -6,6 +6,7 @@ using System.Linq;
 using System.Xml;
 using System.Xml.Linq;
 using Jellyfin.Plugin.MediathekViewDL.Services.Media;
+using Jellyfin.Plugin.MediathekViewDL.Services.Metadata;
 
 namespace Jellyfin.Plugin.MediathekViewDL.Services.Library;
 
@@ -149,6 +150,23 @@ public class LocalAiredDates
         }
 
         return BroadcastDate.FromText((string?)root.Element("title"))
-            ?? BroadcastDate.FromText(Path.GetFileNameWithoutExtension(nfoPath));
+            ?? BroadcastDate.FromText(Path.GetFileNameWithoutExtension(nfoPath))
+            ?? FromPluginDateAdded(root);
+    }
+
+    /// <summary>
+    /// Episodes downloaded before the plugin wrote "aired" still carry the broadcast time in
+    /// "dateadded" (UTC, as MediathekView lists it) - but only in NFOs the plugin wrote; anywhere
+    /// else it is the day the file came into the library.
+    /// </summary>
+    private static DateOnly? FromPluginDateAdded(XElement root)
+    {
+        var fromPlugin = root.Element("mediathekviewid") is not null
+            || root.Elements("uniqueid").Any(u => string.Equals((string?)u.Attribute("type"), "MediathekView", StringComparison.OrdinalIgnoreCase));
+        var value = ((string?)root.Element("dateadded"))?.Trim();
+        return fromPlugin
+            && DateTime.TryParseExact(value, "yyyy-MM-dd HH:mm:ss", CultureInfo.InvariantCulture, DateTimeStyles.AdjustToUniversal | DateTimeStyles.AssumeUniversal, out var added)
+            ? EpisodeAirDate.ToGermanDate(added)
+            : null;
     }
 }

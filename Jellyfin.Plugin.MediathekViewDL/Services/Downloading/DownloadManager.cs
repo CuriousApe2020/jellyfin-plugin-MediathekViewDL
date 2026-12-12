@@ -102,7 +102,9 @@ public class DownloadManager : IDownloadManager
             {
                 // A resync works on files on disk first; its source may be gone from the Mediathek
                 // (the track is then synchronised by sound alone), so its URL is not required here.
-                if (item.JobType != DownloadType.AudioResync && !await TryResolveValidUrlAsync(item, cancellationToken).ConfigureAwait(false))
+                if (item.JobType != DownloadType.AudioResync
+                    && !AudioExtractionHandler.IsLocalFile(item.SourceUrl)
+                    && !await TryResolveValidUrlAsync(item, cancellationToken).ConfigureAwait(false))
                 {
                     _logger.LogError("Invalid URL: {Url}", item.SourceUrl);
                     overallSuccess = false;
@@ -273,6 +275,20 @@ public class DownloadManager : IDownloadManager
             _nfoService.CreateNfo(job.NfoMetadata);
         }
 
+        // The old video in another language goes only once everything arrived: on any failure it stays,
+        // and the next run tries again.
+        if (job.ReplacesForeignVideo is not null && overallSuccess && !cancelled && !notWritable && !liveStream)
+        {
+            try
+            {
+                ForeignVideoReplacement.Complete(job, _logger);
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+            {
+                _logger.LogWarning(ex, "Could not tidy up after replacing '{Old}'.", job.ReplacesForeignVideo);
+            }
+        }
+
         // Surfaced only after the NFO step above: a job cancelled midway can still have a complete
         // video file on disk, and that file gets its metadata now or never - the next run skips it
         // via the File.Exists shortcut and never reaches this code again.
@@ -301,7 +317,8 @@ public class DownloadManager : IDownloadManager
     /// </summary>
     private async Task<bool> IsLiveStreamAsync(DownloadItem item, CancellationToken cancellationToken)
     {
-        if (item.JobType != DownloadType.FFmpegDownload && item.JobType != DownloadType.AudioExtraction)
+        if ((item.JobType != DownloadType.FFmpegDownload && item.JobType != DownloadType.AudioExtraction)
+            || AudioExtractionHandler.IsLocalFile(item.SourceUrl))
         {
             return false;
         }

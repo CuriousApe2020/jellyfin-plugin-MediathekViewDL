@@ -608,6 +608,13 @@ public class SubscriptionProcessor : ISubscriptionProcessor
 
         var language = string.IsNullOrWhiteSpace(tempVideoInfo.Language) ? OriginalVersionLanguagePolicy.UndefinedLanguageCode : tempVideoInfo.Language;
 
+        // The German version of an episode that is only there in another language becomes the video
+        // itself (with the other language built in) - see BuildDownloadJobAsync.
+        if (ReplacesForeignVideo(subscription, tempVideoInfo) && IsForeign(localEpisodeCache.GetEpisodeVideoLanguage(tempVideoInfo)))
+        {
+            return null;
+        }
+
         // An original-version row whose language nothing named: the subscription's setting decides
         // whether it is stored as "und", tagged with the configured language, or left out.
         if (kind == SecondaryAudioKind.OriginalVersion && OriginalVersionLanguagePolicy.IsUndefined(language))
@@ -866,6 +873,28 @@ public class SubscriptionProcessor : ISubscriptionProcessor
                 break;
             case FileType.Video:
                 downloadJob.DownloadItems.Add(new DownloadItem { SourceUrl = videoUrl, FallbackSourceUrls = videoUrlFallbacks, DestinationPath = paths.MainFilePath, JobType = DownloadType.FFmpegDownload, CleanAudioTrackLabel = subscription.Download.CleanAudioTrackLabels });
+
+                // The episode is there only in another language: the German video takes its place and
+                // that language is taken from the file on disk - no second download, synchronised to
+                // the new picture. Added before the URL-derived tracks, which then skip that language.
+                if (FindForeignVideo(subscription, tempVideoInfo, paths.MainFilePath, localEpisodeCache) is { } foreign)
+                {
+                    var (foreignPath, foreignLanguage) = foreign;
+                    _logger.LogInformation(
+                        "Downloading the German version of '{Title}' to take the place of '{Existing}', keeping its '{Language}' audio.",
+                        item.Title,
+                        foreignPath,
+                        foreignLanguage);
+                    downloadJob.ReplacesForeignVideo = foreignPath;
+                    _ = TryAddDownloadItem(downloadJob, new DownloadItem
+                    {
+                        SourceUrl = foreignPath,
+                        DestinationPath = Path.ChangeExtension(paths.MainFilePath, null) + "." + foreignLanguage + ".mka",
+                        Language = foreignLanguage,
+                        CleanAudioTrackLabel = subscription.Download.CleanAudioTrackLabels,
+                        JobType = DownloadType.AudioExtraction
+                    });
+                }
 
                 foreach (var candidate in SecondaryAudioUrlHelper.DetectCandidates(videoUrl))
                 {
@@ -1329,6 +1358,64 @@ public class SubscriptionProcessor : ISubscriptionProcessor
     }
 
     /// <summary>
+    /// Tells whether a German item may take the place of a video in another language: its own
+    /// language is German, it is the plain version (no audio description, "klare Sprache" or sign
+    /// language) and the subscription adds languages to what is on disk.
+    /// </summary>
+    private static bool ReplacesForeignVideo(Subscription subscription, VideoInfo videoInfo) =>
+        subscription.Download.AddAudioToExistingEpisodes
+        && !subscription.IsVirtual
+        && !subscription.Download.UseStreamingUrlFiles
+        && string.Equals(LanguageCodes.Normalize(videoInfo.Language), "deu", StringComparison.Ordinal)
+        && videoInfo is { HasAudiodescription: false, HasClearLanguage: false, HasSignLanguage: false };
+
+    private static bool IsForeign(string? language) =>
+        LanguageCodes.Normalize(language) is { } normalized
+        && normalized != "deu"
+        && !OriginalVersionLanguagePolicy.IsUndefined(normalized);
+
+    private static bool IsSidecarAudio(string path) => string.Equals(Path.GetExtension(path), ".mka", StringComparison.OrdinalIgnoreCase);
+
+    /// <summary>
+    /// The video in another language the German one would take the place of: the episode's video
+    /// on disk, or for a film "Title.eng.mkv" next to where "Title.mkv" goes.
+    /// </summary>
+    private static (string Path, string Language)? FindForeignVideo(Subscription subscription, VideoInfo videoInfo, string germanPath, LocalEpisodeCache? localEpisodeCache)
+    {
+        if (!ReplacesForeignVideo(subscription, videoInfo) || File.Exists(germanPath))
+        {
+            return null;
+        }
+
+        if (localEpisodeCache != null
+            && localEpisodeCache.TryGetEpisodeVideo(videoInfo, out var episodeVideo, out _)
+            && IsForeign(localEpisodeCache.GetEpisodeVideoLanguage(videoInfo))
+            && !string.Equals(episodeVideo, germanPath, StringComparison.OrdinalIgnoreCase)
+            && File.Exists(episodeVideo))
+        {
+            return (episodeVideo, LanguageCodes.Normalize(localEpisodeCache.GetEpisodeVideoLanguage(videoInfo))!);
+        }
+
+        var directory = Path.GetDirectoryName(germanPath);
+        if (string.IsNullOrEmpty(directory) || !Directory.Exists(directory))
+        {
+            return null;
+        }
+
+        var baseName = Path.GetFileNameWithoutExtension(germanPath);
+        foreach (var candidate in Directory.EnumerateFiles(directory, baseName + ".*.mkv").Order(StringComparer.Ordinal))
+        {
+            var language = LanguageCodes.Normalize(Path.GetExtension(Path.GetFileNameWithoutExtension(candidate)).TrimStart('.'));
+            if (Path.GetFileNameWithoutExtension(Path.GetFileNameWithoutExtension(candidate)) == baseName && IsForeign(language))
+            {
+                return (candidate, language!);
+            }
+        }
+
+        return null;
+    }
+
+    /// <summary>
     /// Tells whether an audio description or "klare Sprache" item is to be attached to its episode
     /// on disk rather than downloaded as a video of its own.
     /// </summary>
@@ -1484,6 +1571,17 @@ public class SubscriptionProcessor : ISubscriptionProcessor
             && AttachesAccessibleTrack(subscription, tempVideoInfo)
             && localEpisodeCache.TryGetEpisodeVideo(tempVideoInfo, out var episodeVideo, out _)
             && !File.Exists(AccessibleTrackPath(episodeVideo, tempVideoInfo)))
+        {
+            localMatch = null;
+        }
+
+        // Same number, German - but only a track next to a video in another language: the German
+        // video is to take that one's place, so this is no duplicate.
+        if (localMatch is { OnDisk: true } germanTrack
+            && localEpisodeCache != null
+            && ReplacesForeignVideo(subscription, tempVideoInfo)
+            && IsSidecarAudio(germanTrack.Path)
+            && IsForeign(localEpisodeCache.GetEpisodeVideoLanguage(tempVideoInfo)))
         {
             localMatch = null;
         }

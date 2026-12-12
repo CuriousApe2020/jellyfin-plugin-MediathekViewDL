@@ -115,6 +115,36 @@ public sealed class AudioExtractionHandlerSyncTests : IDisposable
     }
 
     [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task ExecuteAsync_ShouldUseAVideoOnDisk_WithoutDownloadingOrDeletingIt(bool fits)
+    {
+        // Arrange: the English video already on disk is the source.
+        var english = Path.Combine(_directory, "Film.eng.mkv");
+        File.WriteAllText(english, "english");
+        var (audio, job) = Job();
+        audio.SourceUrl = english;
+        SetVerdict(fits ? SyncVerdict.Constant(0.5, [0.5, 0.5, 0.5, 0.5]) : SyncVerdict.DifferentEdit([0.5, 3.0]));
+
+        // Act
+        var ok = await _handler.ExecuteAsync(audio, job, Mock.Of<IProgress<double>>(), CancellationToken.None);
+
+        // Assert: built in (the old file stays for the job to remove), or moved to the version name.
+        Assert.True(ok);
+        _ffmpegMock.Verify(f => f.DownloadFileAsync(It.IsAny<string>(), It.IsAny<string>(), It.IsAny<int>(), It.IsAny<IProgress<double>>(), It.IsAny<CancellationToken>(), It.IsAny<string>(), It.IsAny<bool>(), It.IsAny<MediaMetadata?>()), Times.Never());
+        if (fits)
+        {
+            Assert.Equal("german + english", File.ReadAllText(_videoPath));
+            Assert.Equal("english", File.ReadAllText(english));
+        }
+        else
+        {
+            Assert.False(File.Exists(english));
+            Assert.Equal("english", File.ReadAllText(Path.Combine(_directory, "Film - Englisch.mkv")));
+        }
+    }
+
+    [Theory]
     [InlineData(SyncKind.DifferentEdit)]
     [InlineData(SyncKind.Unknown)]
     public async Task ExecuteAsync_ShouldKeepTheLanguageVersionAsAVideoOfItsOwn_WhenNoSingleShiftFits(SyncKind kind)

@@ -54,4 +54,11 @@ public class DownloadJob
     /// failed, the new files are removed and the old version stays as it was.
     /// </summary>
     public VersionUpgrade? VersionUpgrade { get; set; }
+
+    /// <summary>
+    /// Gets or sets the video in another language this job's German video takes the place of, or
+    /// null. Its audio is built into the new video (or it stays as a version of its own when cut
+    /// differently); once the job succeeded the old file and the tracks it no longer needs go.
+    /// </summary>
+    public string? ReplacesForeignVideo { get; set; }
 }
