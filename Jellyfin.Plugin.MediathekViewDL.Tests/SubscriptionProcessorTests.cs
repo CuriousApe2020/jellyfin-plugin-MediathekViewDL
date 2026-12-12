@@ -848,6 +848,96 @@ namespace Jellyfin.Plugin.MediathekViewDL.Tests
             Assert.Empty(jobs);
         }
 
+        private LocalEpisodeCache SetUpRerun(Subscription subscription, string title, VideoInfo videoInfo)
+        {
+            var item = new ResultItem { Id = "rerun", Title = title, UrlVideo = "http://test.com/video.mp4" };
+            var resultChannels = new ResultChannels
+            {
+                Results = new Collection<ResultItem> { item },
+                QueryInfo = new QueryInfo { TotalResults = 1 }
+            };
+            _apiClientMock.Setup(x => x.SearchAsync(It.IsAny<ApiQueryDto>(), It.IsAny<CancellationToken>()))
+                .ReturnsAsync(resultChannels.ToDto(new ApiQueryDto(), false));
+            _videoParserMock.Setup(x => x.ParseVideoInfo(It.IsAny<string>(), It.IsAny<string>(), It.IsAny<string>()))
+                .Returns(videoInfo);
+            _fileNameBuilderServiceMock.Setup(x => x.GetSubscriptionBaseDirectory(It.IsAny<Subscription>(), It.IsAny<DownloadContext>()))
+                .Returns("/tmp/Bares");
+            _fileNameBuilderServiceMock
+                .Setup(x => x.GenerateDownloadPaths(It.IsAny<VideoInfo>(), It.IsAny<Subscription>(), It.IsAny<DownloadContext>(), It.IsAny<FileType?>()))
+                .Returns(new DownloadPaths { DirectoryPath = "/tmp/Bares/Staffel 2024", MainFilePath = "/tmp/Bares/Staffel 2024/S2024E190 - Neu.mkv" });
+
+            var localCache = new LocalEpisodeCache { AiredDates = new LocalAiredDates() };
+            _localMediaScannerMock.Setup(x => x.ScanDirectory("/tmp/Bares", subscription.Name)).Returns(localCache);
+            return localCache;
+        }
+
+        [Fact]
+        public async Task GetJobsForSubscriptionAsync_ShouldSkipRerun_WhenSameBroadcastDayIsOnDisk()
+        {
+            // Arrange: the rerun has a new title and number, the library has the episode from that day.
+            var subscription = new Subscription
+            {
+                Name = "Bares",
+                Download = new DownloadSettings { EnhancedDuplicateDetection = true, DetectDuplicatesByAirDate = true }
+            };
+            var cache = SetUpRerun(
+                subscription,
+                "Schulze & Schultze oder \"Der doppelte Horst\" - Die Trödel-Show vom 17. Oktober 2024",
+                new VideoInfo { Title = "Schulze & Schultze", Language = "deu", SeasonNumber = 2024, EpisodeNumber = 190, IsShow = true });
+            cache.AiredDates!.Add(new DateOnly(2024, 10, 17), "/tmp/Bares/Staffel 2024/S2024E187 - Schulze & Schultze.nfo");
+
+            // Act
+            var jobs = await _processor.GetJobsForSubscriptionAsync(subscription, false, CancellationToken.None);
+
+            // Assert
+            Assert.Empty(jobs);
+        }
+
+        [Fact]
+        public async Task GetJobsForSubscriptionAsync_ShouldDownloadRerun_WhenOnlyTheNumberIsTaken()
+        {
+            // Arrange: S2024E190 on disk is a different day's episode - the rerun is missing.
+            var subscription = new Subscription
+            {
+                Name = "Bares",
+                Download = new DownloadSettings { EnhancedDuplicateDetection = true, DetectDuplicatesByAirDate = true }
+            };
+            var cache = SetUpRerun(
+                subscription,
+                "Zwei Automaten in einem - Die Trödel-Show vom 18. Oktober 2024",
+                new VideoInfo { Title = "Zwei Automaten in einem", Language = "deu", SeasonNumber = 2024, EpisodeNumber = 190, IsShow = true });
+            cache.Add(2024, 190, null, "/tmp/Bares/Staffel 2024/S2024E190 - Andere Folge.mkv", "deu");
+            cache.AiredDates!.Add(new DateOnly(2024, 10, 22), "/tmp/Bares/Staffel 2024/S2024E190 - Andere Folge.nfo");
+
+            // Act
+            var jobs = await _processor.GetJobsForSubscriptionAsync(subscription, false, CancellationToken.None);
+
+            // Assert
+            Assert.Single(jobs);
+        }
+
+        [Fact]
+        public async Task GetJobsForSubscriptionAsync_ShouldStillSkipByNumber_WithoutAirDateOption()
+        {
+            // Arrange
+            var subscription = new Subscription
+            {
+                Name = "Bares",
+                Download = new DownloadSettings { EnhancedDuplicateDetection = true }
+            };
+            var cache = SetUpRerun(
+                subscription,
+                "Zwei Automaten in einem - Die Trödel-Show vom 18. Oktober 2024",
+                new VideoInfo { Title = "Zwei Automaten in einem", Language = "deu", SeasonNumber = 2024, EpisodeNumber = 190, IsShow = true });
+            cache.Add(2024, 190, null, "/tmp/Bares/Staffel 2024/S2024E190 - Andere Folge.mkv", "deu");
+
+            // Act
+            var jobs = await _processor.GetJobsForSubscriptionAsync(subscription, false, CancellationToken.None);
+
+            // Assert
+            Assert.Empty(jobs);
+        }
+
         [Fact]
         public async Task GetJobsForSubscriptionAsync_ShouldFillInLanguagesBeforeReadingTheLibrary()
         {

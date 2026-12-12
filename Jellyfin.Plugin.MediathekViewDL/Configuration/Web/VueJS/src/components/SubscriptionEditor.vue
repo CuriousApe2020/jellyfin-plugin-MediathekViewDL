@@ -117,6 +117,7 @@ watch(() => props.subscription, (newVal) => {
         copy.Metadata.ThreeDigitEpisodeNumbers = copy.Metadata.ThreeDigitEpisodeNumbers ?? false
         copy.Metadata.FileNameSuffix = copy.Metadata.FileNameSuffix ?? ''
         copy.Search.SkipWeekendBroadcasts = copy.Search.SkipWeekendBroadcasts ?? false
+        copy.Download.DetectDuplicatesByAirDate = copy.Download.DetectDuplicatesByAirDate ?? false
         copy.Accessibility.DownloadClearSpeech = copy.Accessibility.DownloadClearSpeech ?? false
         copy.Accessibility.DownloadHearingImpairedSubtitles = copy.Accessibility.DownloadHearingImpairedSubtitles ?? true
         // Normalize quality settings for subscriptions created before the new options existed
@@ -465,6 +466,14 @@ function updateDate(target, field, value) {
                         </label>
                         <p class="field-desc">Scannt das Zielverzeichnis nach vorhandenen Dateien mit passenden SxxExx-Mustern (oder absoluter Nummerierung), um doppelte Downloads zu vermeiden (auch bei abweichenden Dateinamen).</p>
                         <p v-if="duplicateDetectionConflict" class="field-error">{{ duplicateDetectionMessage }}</p>
+                    </div>
+                    <div v-if="editedSub.Download.EnhancedDuplicateDetection" class="sub-options">
+                        <div class="checkbox-field">
+                            <label>
+                                <input v-model="editedSub.Download.DetectDuplicatesByAirDate" type="checkbox"> Duplikate auch am Sendedatum erkennen
+                            </label>
+                            <p class="field-desc">Für Sendungen, deren Wiederholungen mit neuer Nummer oder neuem Titel zurückkommen (z.B. „Bares für Rares“). Das ursprüngliche Sendedatum kommt aus dem Titel („… vom 17. Oktober 2024“), sonst aus der Video-Adresse. Liegt schon eine Folge von diesem Tag im Ordner (<code>&lt;aired&gt;</code> in der .nfo, sonst ein Datum in Titel oder Dateiname), wird nichts geladen. Fehlt die Folge, wird die Wiederholung geladen – auch wenn eine andere Folge schon dieselbe Nummer trägt. Nur für Sendungen mit höchstens einer Folge pro Tag.</p>
+                        </div>
                     </div>
                     <div class="field">
                         <label class="field-label">Bevorzugte Reihenfolge</label>

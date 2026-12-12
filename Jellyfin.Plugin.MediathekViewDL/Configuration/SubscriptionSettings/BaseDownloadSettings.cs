@@ -143,6 +143,15 @@ public record BaseDownloadSettings
     public bool EnhancedDuplicateDetection { get; init; }
 
     /// <summary>
+    /// Gets a value indicating whether duplicates are also recognised by their original broadcast
+    /// day, for shows whose reruns come back with new numbers or titles: an item is skipped when an
+    /// episode broadcast on the same day is already on disk (its NFO's &lt;aired&gt;, or a date in its
+    /// title or file name). And an episode on disk with the same number but a different day no
+    /// longer blocks the item. Requires <see cref="EnhancedDuplicateDetection"/>.
+    /// </summary>
+    public bool DetectDuplicatesByAirDate { get; init; }
+
+    /// <summary>
     /// Gets a value indicating whether an already downloaded video is replaced once the same item
     /// is reachable in a better quality - e.g. when only the low-quality file could be fetched
     /// because the broadcaster's HD file was briefly unreachable. Only happens when the new file

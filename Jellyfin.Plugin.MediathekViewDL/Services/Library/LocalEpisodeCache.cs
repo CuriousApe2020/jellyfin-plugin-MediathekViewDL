@@ -40,6 +40,12 @@ public class LocalEpisodeCache
     private readonly object _filePathsLock = new();
 
     /// <summary>
+    /// Gets or sets the broadcast days of the episodes on disk, for subscriptions that recognise
+    /// duplicates by broadcast day; null when nobody asked for them.
+    /// </summary>
+    public LocalAiredDates? AiredDates { get; set; }
+
+    /// <summary>
     /// Gets the count of unique Season/Episode pairs in the cache.
     /// </summary>
     public int SeasonEpisodeCount => _seasonEpisodes.Count;
