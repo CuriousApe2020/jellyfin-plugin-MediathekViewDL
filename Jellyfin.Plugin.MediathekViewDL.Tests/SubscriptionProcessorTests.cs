@@ -39,6 +39,7 @@ namespace Jellyfin.Plugin.MediathekViewDL.Tests
         private readonly Mock<IConfigurationProvider> _configurationProviderMock;
         private readonly Mock<IHlsSubtitleTrackReader> _subtitleTrackReaderMock = new();
         private readonly Mock<IArdSubtitleTrackReader> _ardSubtitleTrackReaderMock = new();
+        private readonly Mock<IUrlValidationService> _subtitleUrlValidationMock = CreateSubtitleUrlValidation();
         private readonly Mock<IQualityUpgradeService> _qualityUpgradeServiceMock = new();
         private readonly Mock<IDownloadQueueManager> _downloadQueueManagerMock;
         private readonly Mock<IOriginalVersionLanguageResolver> _originalVersionLanguageResolverMock;
@@ -93,7 +94,7 @@ namespace Jellyfin.Plugin.MediathekViewDL.Tests
                 _originalVersionLanguageResolverMock.Object,
                 _undefinedAudioLanguageBackfillMock.Object,
                 _qualitySelector,
-                new SubtitleJobBuilder(_subtitleTrackReaderMock.Object, _ardSubtitleTrackReaderMock.Object, Mock.Of<ILogger<SubtitleJobBuilder>>()),
+                new SubtitleJobBuilder(_subtitleTrackReaderMock.Object, _ardSubtitleTrackReaderMock.Object, _subtitleUrlValidationMock.Object, Mock.Of<ILogger<SubtitleJobBuilder>>()),
                 _qualityUpgradeServiceMock.Object
             );
         }
@@ -2036,6 +2037,14 @@ namespace Jellyfin.Plugin.MediathekViewDL.Tests
                 Times.Never());
         }
 
+        private static Mock<IUrlValidationService> CreateSubtitleUrlValidation()
+        {
+            // Every derived WebVTT address exists unless a test says otherwise.
+            var mock = new Mock<IUrlValidationService>();
+            mock.Setup(x => x.ValidateUrlAsync(It.IsAny<string>(), It.IsAny<CancellationToken>())).ReturnsAsync(true);
+            return mock;
+        }
+
         private void SetUpItemWithMediathekViewSubtitle(string subtitleUrl, string website)
         {
             var item = new ResultItem
@@ -2073,6 +2082,22 @@ namespace Jellyfin.Plugin.MediathekViewDL.Tests
                 "https://utstreaming.zdf.de/mtt/zdf/26/12/film/3/F1055381_hoh_deu_Film_080413.xml",
                 "https://www.zdf.de/filme/film-100.html");
             var subscription = new Subscription { Name = "Filme" };
+
+            // Act
+            var jobs = await _processor.GetJobsForSubscriptionAsync(subscription, true, CancellationToken.None);
+
+            // Assert: the TTML copy of the same subtitle is left out - Jellyfin cannot read it.
+            Assert.Equal(new[] { "/tmp/Film.deu.sdh.vtt" }, SubtitlePaths(jobs));
+        }
+
+        [Fact]
+        public async Task GetJobsForSubscriptionAsync_ShouldKeepTheTtmlCopy_WhenSwitchedOn()
+        {
+            // Arrange
+            SetUpItemWithMediathekViewSubtitle(
+                "https://utstreaming.zdf.de/mtt/zdf/26/12/film/3/F1055381_hoh_deu_Film_080413.xml",
+                "https://www.zdf.de/filme/film-100.html");
+            var subscription = new Subscription { Name = "Filme", Download = new DownloadSettings { SkipTtmlSubtitles = false } };
 
             // Act
             var jobs = await _processor.GetJobsForSubscriptionAsync(subscription, true, CancellationToken.None);
@@ -2134,6 +2159,21 @@ namespace Jellyfin.Plugin.MediathekViewDL.Tests
                 Name = "Filme",
                 Accessibility = new AccessibilitySettings { DownloadHearingImpairedSubtitles = false }
             };
+
+            // Act
+            var jobs = await _processor.GetJobsForSubscriptionAsync(subscription, true, CancellationToken.None);
+
+            // Assert: as WebVTT - the TTML copy of the same subtitle is left out.
+            Assert.Equal(new[] { "/tmp/Film.deu.vtt" }, SubtitlePaths(jobs));
+        }
+
+        [Fact]
+        public async Task GetJobsForSubscriptionAsync_ShouldKeepTheTtml_WhenTheBroadcasterHasNoWebVttOfIt()
+        {
+            // Arrange: the WebVTT address derived from the TTML one does not exist.
+            SetUpItemWithMediathekViewSubtitle("https://www.kika.de/sub/film.xml", "https://www.kika.de/film");
+            _subtitleUrlValidationMock.Setup(x => x.ValidateUrlAsync(It.IsAny<string>(), It.IsAny<CancellationToken>())).ReturnsAsync(false);
+            var subscription = new Subscription { Name = "Filme" };
 
             // Act
             var jobs = await _processor.GetJobsForSubscriptionAsync(subscription, true, CancellationToken.None);

@@ -74,7 +74,9 @@ public sealed class QualityUpgradeServiceTests : IDisposable
         Record("bond", Low, _videoPath);
         SetProbe(_videoPath, 270, _length);
 
-        var subtitles = new SubtitleJobBuilder(_hlsReaderMock.Object, _ardReaderMock.Object, Mock.Of<ILogger<SubtitleJobBuilder>>());
+        var subtitleUrls = new Mock<IUrlValidationService>();
+        subtitleUrls.Setup(x => x.ValidateUrlAsync(It.IsAny<string>(), It.IsAny<CancellationToken>())).ReturnsAsync(true);
+        var subtitles = new SubtitleJobBuilder(_hlsReaderMock.Object, _ardReaderMock.Object, subtitleUrls.Object, Mock.Of<ILogger<SubtitleJobBuilder>>());
         _service = new QualityUpgradeService(_historyMock.Object, _selectorMock.Object, _ffmpegMock.Object, subtitles, _rejections, Mock.Of<ILogger<QualityUpgradeService>>());
     }
 
@@ -266,7 +268,7 @@ public sealed class QualityUpgradeServiceTests : IDisposable
         var track = Assert.Single(job.DownloadItems, i => i.JobType == DownloadType.AudioExtraction);
         Assert.Equal((EngHd, Path.Combine(_directory, "Bond - 1080p.eng.mka"), "bond-eng", "eng"), (track.SourceUrl, track.DestinationPath, track.SourceItemId, track.Language));
         var subtitles = job.DownloadItems.Where(i => i.JobType == DownloadType.SubtitleDownload).Select(i => Path.GetFileName(i.DestinationPath)).Order(StringComparer.Ordinal);
-        Assert.Equal(new[] { "Bond - 1080p.deu.sdh.ttml", "Bond - 1080p.deu.sdh.vtt" }, subtitles);
+        Assert.Equal(new[] { "Bond - 1080p.deu.sdh.vtt" }, subtitles);
     }
 
     [Fact]

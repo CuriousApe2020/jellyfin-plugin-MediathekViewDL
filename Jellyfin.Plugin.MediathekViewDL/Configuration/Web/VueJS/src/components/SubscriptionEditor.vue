@@ -110,6 +110,7 @@ watch(() => props.subscription, (newVal) => {
         copy.Download.AudioLanguageMode = toEnumValue(copy.Download.AudioLanguageMode, AUDIO_LANGUAGE_MODE, 0)
         copy.Download.SubtitleLanguageMode = toEnumValue(copy.Download.SubtitleLanguageMode, SUBTITLE_LANGUAGE_MODE, 0)
         copy.Download.AdditionalSubtitleLanguages = copy.Download.AdditionalSubtitleLanguages ?? ''
+        copy.Download.SkipTtmlSubtitles = copy.Download.SkipTtmlSubtitles ?? true
         copy.Metadata.UndefinedOriginalVersionHandling = toEnumValue(copy.Metadata.UndefinedOriginalVersionHandling, UNDEFINED_OV_HANDLING, 1)
         copy.Metadata.BackfillAudioLanguages = copy.Metadata.BackfillAudioLanguages ?? true
         copy.Metadata.TitleRemovals = copy.Metadata.TitleRemovals ?? ''
@@ -453,6 +454,12 @@ function updateDate(target, field, value) {
                             class="field-input"
                             placeholder="ISO-Codes, mit Komma getrennt - z.B. deu, eng">
                         <p class="field-desc">Zusätzlich die hier eingetragenen Sprachen, falls vorhanden - z.B. <code>deu</code>, damit es zu jeder Originalversion auch deutsche Untertitel gibt.</p>
+                    </div>
+                    <div class="checkbox-field">
+                        <label>
+                            <input v-model="editedSub.Download.SkipTtmlSubtitles" type="checkbox"> TTML-Untertitel weglassen, wenn es sie auch als WebVTT gibt
+                        </label>
+                        <p class="field-desc">ZDF und andere Sender bieten denselben Untertitel oft in zwei Formaten an. Jellyfin kann TTML (<code>.ttml</code>) nicht anzeigen, nur WebVTT (<code>.vtt</code>) - die TTML-Datei wäre überflüssig. Gibt es einen Untertitel nur als TTML, wird er weiterhin geladen.</p>
                     </div>
                     <div class="checkbox-field">
                         <label>
