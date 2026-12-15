@@ -1,75 +1,125 @@
 # 📺 CuriousApes-MediathekView-Downloader (Jellyfin Plugin)
 
-> Dies ist ein Community-Fork von [CatNoir2006/jellyfin-plugin-MediathekViewDL](https://github.com/CatNoir2006/jellyfin-plugin-MediathekViewDL) mit zusätzlichen Funktionen, die noch nicht (oder noch nicht als Release) im Original-Plugin verfügbar sind, u. a. Erkennung fehlender Tonspuren, Auflösung der echten Originalversion-Sprache (ARD, arte) und Zusammenführung Sender-übergreifender Tonspur-Varianten (arte, ZDF/ZDFneo/3sat). Installiert wird dieser Fork über ein eigenes Repository (siehe [Installation](#-installation)) und läuft unabhängig vom Original-Plugin.
+**Ein Jellyfin-Plugin zum Suchen und Herunterladen von Inhalten aus den öffentlich-rechtlichen Mediatheken (ARD, ZDF, arte, 3sat …).**
 
-**Ein leistungsstarkes Jellyfin-Plugin zum Suchen und Herunterladen von Inhalten aus den öffentlich-rechtlichen Mediatheken (ARD, ZDF, etc.).**
+Das Plugin bindet die [MediathekViewWeb-API](https://mediathekviewweb.de/) in Jellyfin ein: Sendungen suchen, abonnieren und automatisch herunterladen, mit Metadaten, Untertiteln und Vorschaubildern, sauber einsortiert in die Medienbibliothek.
 
-Dieses Plugin integriert die [MediathekViewWeb-API](https://mediathekviewweb.de/) direkt in Jellyfin. Es ermöglicht das automatische Abonnieren von Sendungen, das intelligente Verwalten von Downloads und die nahtlose Integration in Ihre Medienbibliothek.
+---
+
+## 🧪 Über diesen Fork
+
+> [!WARNING]
+> **Entwicklungsversion – dauerhaft im Alpha-Stadium.** Dieser Fork wird laufend weiterentwickelt; neue Versionen erscheinen oft mehrmals pro Woche als *Pre-Release* (`0.0.0.x`). Funktionen können sich ändern, und es können Fehler auftreten. Bitte vorher ein Backup der Bibliothek anlegen und neue Versionen im Blick behalten.
+
+Dies ist ein Fork von **[CatNoir2006/jellyfin-plugin-MediathekViewDL](https://github.com/CatNoir2006/jellyfin-plugin-MediathekViewDL)**. Er enthält alle Funktionen des Originals und darüber hinaus vieles, was im Original (noch) nicht enthalten ist – vor allem rund um **Sprachfassungen, Tonspuren, Untertitel und Qualität** (siehe [Was dieser Fork zusätzlich kann](#-was-dieser-fork-zusätzlich-kann)). Fehlerbehebungen gebe ich als Pull Requests an das Original zurück; mehrere sind dort bereits übernommen.
+
+**Ausprobieren ausdrücklich erwünscht!** Ich freue mich über jedes Feedback – Fehlerberichte, Ideen und Erfahrungen gerne als [Issue in diesem Repository](https://github.com/CuriousApe2020/jellyfin-plugin-MediathekViewDL/issues). Bei Fehlern hilft ein Auszug aus dem Log sehr (Tab *Logs* → *Kopieren*).
 
 ---
 
 ## 📑 Inhalt
 
+*   [🧪 Über diesen Fork](#-über-diesen-fork)
 *   [✨ Features](#-features)
+    *   [Was dieser Fork zusätzlich kann](#-was-dieser-fork-zusätzlich-kann)
 *   [🚀 Installation](#-installation)
 *   [🧙 Einrichtungs-Assistent](#-einrichtungs-assistent)
 *   [⚙️ Konfiguration & Nutzung](#-konfiguration--nutzung)
     *   [Manuelle Suche](#-manuelle-suche)
     *   [Allgemeine Einstellungen](#-allgemeine-einstellungen)
     *   [Abonnements (Automatische Downloads)](#-abonnements-automatische-downloads)
+    *   [Sprachfassungen synchron](#-sprachfassungen-synchron)
     *   [Downloads](#-downloads)
     *   [Logs](#-logs)
     *   [Metadatenprovider](#-metadatenprovider)
     *   [Untertitelprovider](#-untertitelprovider)
-*   [🧠 Funktionsweise](#-funktionsweise)
 *   [❤️ Danksagung & Disclaimer](#-danksagung--disclaimer)
 
 ---
 
 ## ✨ Features
 
+**Grundfunktionen** (wie im Original):
+
 | Bereich | Funktionen |
 | :--- | :--- |
-| **🔎 Suche & Abos** | • **Automatische Downloads:** Neue Episoden Ihrer Lieblingssendungen werden sofort geladen.<br>• **Manuelle Suche:** Durchsuchen Sie die gesamte Mediathek direkt in Jellyfin.<br>• **Smart Filters:** Filtern nach Thema, Sender oder Titel. |
-| **💾 Download-Manager** | • **Zentrale Übersicht:** Neuer Tab für aktive Downloads, Historie und Warteschlange.<br>• **Kontrolle:** Downloads pausieren, abbrechen oder priorisieren.<br>• **Duplikat-Schutz:** Eine lokale Datenbank verhindert doppelte Downloads. |
-| **📂 Organisation** | • **Metadaten (NFO):** Generiert NFO-Dateien für perfekte Integration in Jellyfin/Kodi.<br>• **Streaming (.strm):** Optional nur verknüpfen statt herunterladen (spart Speicher).<br>• **Extras:** Separate Steuerung für Trailer, Interviews und Bonusmaterial.<br>• **MediathekViewDL-Metadaten:** Betten einen JSON-Block mit ID, Download-URL, Video-URLs, Untertitel-URL, Originaltitel, Original-Topic, Staffel-/Episodennummer (sowie absoluter Episodennummer) Beschreibung, Sender, Sendedatum, Dauer und Website-URL in `.mkv`-Dateien (Matroska via ffmpeg) bzw. als Kommentar in `.strm`-Dateien ein.<br>• **Metadatenprovider:** MediathekViewWeb lässt sich in den Bibliothekseinstellungen als Metadatenquelle für Serien, Episoden und Filme auswählen – ganz ohne NFO-Dateien.<br>• **Untertitelprovider:** MediathekViewWeb steht als Untertitel-Downloader zur Verfügung und liefert die WebVTT-Untertitel der Sender für Filme und Episoden. |
+| **🔎 Suche & Abos** | • **Automatische Downloads:** Neue Folgen abonnierter Sendungen werden regelmäßig geladen.<br>• **Manuelle Suche:** Die gesamte Mediathek direkt in Jellyfin durchsuchen und Downloads starten.<br>• **Filter:** Nach Thema, Sender, Titel, Dauer und Datum; Begriffe lassen sich ausschließen. |
+| **💾 Download-Manager** | • **Übersicht:** Aktive Downloads, Warteschlange und Verlauf; Downloads lassen sich abbrechen.<br>• **Parallele Downloads**, Bandbreitenbegrenzung, Mindest-Speicherplatz.<br>• **Duplikat-Schutz:** Eine lokale Datenbank und optional ein Blick ins Zielverzeichnis verhindern doppelte Downloads. |
+| **📂 Organisation** | • **Metadaten (NFO)** für Jellyfin/Kodi.<br>• **Streaming (.strm):** Nur verknüpfen statt herunterladen.<br>• **Virtuelle Abos:** Sendungen erscheinen als Jellyfin-Kanal und werden beim Abspielen direkt gestreamt.<br>• **Extras:** Trailer, Interviews und Bonusmaterial getrennt steuerbar.<br>• **Eingebettete Metadaten** (ID, Adressen, Titel, Sender, Sendedatum …) in `.mkv`/`.strm`. |
+| **🏷️ Jellyfin-Anbieter** | • **Metadatenprovider** für Serien, Episoden und Filme.<br>• **Untertitelprovider** für die WebVTT-Untertitel der Sender. |
+| **📡 Live-TV** | Zapp-Tuner und -Programmführer für die Live-Streams der Sender. |
+
+### 🍴 Was dieser Fork zusätzlich kann
+
+| Bereich | Zusätzlich im Fork |
+| :--- | :--- |
+| **🎧 Sprachfassungen & Tonspuren** | • **Alle Sprachen in einer Datei:** Originalfassungen, Audiodeskription und klare Sprache werden als zusätzliche Tonspur ins Video eingebaut – erkannt am URL-Muster (ARD) und an verwandten Suchtreffern über Sender hinweg (arte, ZDF/ZDFneo/3sat).<br>• **Bildgenau synchron:** Jede Sprachfassung wird über Szenenwechsel bzw. den Ton mit dem Video abgeglichen und mit dem gemessenen Versatz ohne Neukodierung eingebaut; anders geschnittene Fassungen bleiben als eigene Version (`Film - Englisch.mkv`). Siehe [Sprachfassungen synchron](#-sprachfassungen-synchron).<br>• **Echte Originalsprache** bei ARD und arte statt nur „OV“; Regeln für nicht bestimmbare Sprachen und nachträgliches Benennen von `*.und.mka`.<br>• **Sprachauswahl pro Abo:** Nur bestimmte Sprachen behalten, nur Titel mit einer bestimmten Tonspur laden.<br>• **Nachträglich ergänzen:** Später auftauchende Fassungen werden in vorhandene Folgen eingebaut, ein fremdsprachiges Video durch die deutsche Fassung ersetzt (der alte Ton bleibt erhalten), und auf Wunsch wird die Mediathek gezielt nach Sprachfassungen vorhandener Videos durchsucht.<br>• **Reparatur:** Versetzte Tonspur-Dateien älterer Versionen werden geprüft und synchron eingebaut – auch für Sendungen, die nicht mehr angeboten werden. |
+| **💬 Untertitel** | • **Alle passenden Untertitel** mit Sprache und Art im Namen (`.deu.vtt`, `.deu.sdh.vtt` für Hörgeschädigte, `.eng.forced.vtt`) – bei arte auch aus dem Stream.<br>• **Untertitel-Sprachen pro Abo**, z.B. deutsche Untertitel zu jeder Originalfassung.<br>• **TTML weglassen**, wenn es denselben Untertitel als WebVTT gibt; arte-Fassungen mit eingebrannten Untertiteln werden übersprungen.<br>• Untertitelprovider bietet nur Treffer passender Länge an. |
+| **📈 Qualität & Versionen** | • **Qualität automatisch verbessern:** Bereits geladene Folgen werden ersetzt, sobald eine höhere Auflösung erreichbar ist – inklusive aller Sprachen und Untertitel; passt die Länge nicht, bleibt die alte Fassung als eigene Version.<br>• **Abgerissene Downloads** werden fortgesetzt, zu kurze Dateien erkannt und neu geladen; ZDF-Ersatzserver und Livestream-Erkennung. |
+| **🗂️ Dateien & Duplikate** | • **Duplikate am Sendedatum erkennen** – für Sendungen, deren Wiederholungen mit neuer Nummer zurückkommen (z.B. *Bares für Rares*).<br>• **Titel bereinigen**, fester **Zusatz am Dateinamen**, **dreistellige Folgennummern**, **Wochenend-Sendungen überspringen**, **Staffeln bei arte** aus der Seitenadresse.<br>• Sendedatum (`<aired>`) in der NFO, Datum/Uhrzeit im Titel in deutscher Zeit. |
+| **🖼️ Bilder** | • **Vorschaubild des Senders** als `-thumb.jpg` neben dem Video.<br>• **Bild-Downloader** in Jellyfin: liefert das Senderbild auch für ältere Folgen und fremde Dateien. |
 
 ---
 
 ## 🚀 Installation
 
-### 📦 Via Plugin Repository (Empfohlen)
+**Voraussetzungen:** Jellyfin **12** (Plugin-ABI 12.0). ffmpeg bringt Jellyfin selbst mit.
 
-Die einfachste Methode. Updates erfolgen automatisch über Jellyfin.
+> [!IMPORTANT]
+> **Eine vorhandene Installation des Originals wird nicht beschädigt.** Der Fork ist ein eigenständiges Plugin mit eigener Plugin-ID, eigenem Ordner, eigenen Einstellungen, eigener Datenbank (Abos, Download-Verlauf) und eigenen Schnittstellen. Installieren, Aktualisieren oder Entfernen des Forks lässt Einstellungen, Abos und Verlauf des Originals unverändert – umgekehrt werden sie aber auch **nicht übernommen** und müssen im Fork neu angelegt werden. Bereits vorhandene Dateien erkennt die erweiterte Duplikaterkennung im Zielordner.
+>
+> **Der Parallelbetrieb beider Plugins ist weder vorgesehen noch getestet.** Bekannte Überschneidungen: Beide melden sich in Jellyfin als Anbieter „MediathekViewWeb“ und als Live-TV-Tuner „Zapp“ an, und jedes räumt beim Start temporäre Dateien (`*.mvdl-tmp`) auch des anderen weg. Bitte immer nur eines der beiden aktiv haben – das andere unter *Dashboard → Plugins* deaktivieren oder deinstallieren.
 
-1.  Öffnen Sie in Jellyfin: **Dashboard** -> **Plugins** -> **Repositories**.
-2.  Klicken Sie auf **(+) Repository hinzufügen**.
-3.  Tragen Sie folgenden Namen und URL ein:
-    *   **Name:** `MediathekViewDL` (oder beliebig)
+### 📦 Über das Plugin-Repository (empfohlen)
+
+Updates erscheinen dann automatisch in Jellyfin.
+
+1.  In Jellyfin **Dashboard → Plugins → Repositories** öffnen.
+2.  **(+) Repository hinzufügen** und eintragen:
+    *   **Name:** `CuriousApes-MediathekView-Downloader` (oder beliebig)
     *   **Repository-URL:**
         ```url
         https://raw.githubusercontent.com/CuriousApe2020/jellyfin-plugin-manifest/main/manifest.json
         ```
-4.  Installieren Sie das Plugin nun über den **Katalog** und starten Sie Jellyfin neu.
+3.  Im **Katalog** das Plugin **CuriousApes-MediathekView-Downloader** installieren.
+4.  Jellyfin neu starten. Danach erscheint das Plugin im Hauptmenü; beim ersten Öffnen startet der [Einrichtungs-Assistent](#-einrichtungs-assistent).
 
-### 🛠️ Manuell (Für Entwickler)
+Neue Versionen werden als Update angeboten. Da es sich um eine Entwicklungsversion handelt, lohnt ein Blick in die [Releases](https://github.com/CuriousApe2020/jellyfin-plugin-MediathekViewDL/releases), was sich geändert hat.
+
+### 📁 Manuell aus einem Release
+
 <details>
 <summary><strong>🔽 Details</strong></summary>
 <br>
+
+1.  Unter [Releases](https://github.com/CuriousApe2020/jellyfin-plugin-MediathekViewDL/releases) die `.zip` der gewünschten Version herunterladen.
+2.  Im `plugins`-Ordner der Jellyfin-Konfiguration einen Ordner `CuriousApes-MediathekView-Downloader` anlegen und den Inhalt der `.zip` hineinkopieren.
+3.  Jellyfin neu starten.
+</details>
+
+### 🛠️ Selbst bauen (für Entwickler)
+
+<details>
+<summary><strong>🔽 Details</strong></summary>
+<br>
+
+Benötigt das .NET 10 SDK und Node.js (für die Oberfläche).
 
 1.  **Repository klonen:**
     ```bash
     git clone https://github.com/CuriousApe2020/jellyfin-plugin-MediathekViewDL.git
     cd jellyfin-plugin-MediathekViewDL
     ```
-2.  **Bauen:**
+2.  **Bauen und testen:**
     ```bash
-    dotnet build
+    dotnet build -c Release
+    dotnet test
     ```
-3.  **Installieren:**
-    *   Erstellen Sie einen Ordner `MediathekViewDL` im `plugins`-Ordner Ihrer Jellyfin-Installation.
-    *   Kopieren Sie **alle Dateien** aus `bin/Debug/net10.0` (oder `Release`) in diesen Ordner.
-4.  **Neustart:** Starten Sie den Jellyfin-Server neu.
+3.  **Installieren:** Aus `Jellyfin.Plugin.MediathekViewDL/bin/Release/net10.0/` diese Dateien in einen Ordner `CuriousApes-MediathekView-Downloader` im `plugins`-Ordner von Jellyfin kopieren:
+    *   `Jellyfin.Plugin.MediathekViewDL.CuriousApe2020Fork.dll`
+    *   `MediathekView.Api.CuriousApe2020Fork.dll`
+    *   `FuzzySharp.dll`
+4.  **Neustart:** Jellyfin neu starten.
 </details>
 
 ---
@@ -301,9 +351,10 @@ Das Plugin stellt **MediathekViewWeb** als **Untertitel-Downloader** für **Epis
 
 ## ❤️ Danksagung & Disclaimer
 
+*   **Original:** Dieser Fork baut auf [CatNoir2006/jellyfin-plugin-MediathekViewDL](https://github.com/CatNoir2006/jellyfin-plugin-MediathekViewDL) auf – danke an CatNoir2006 für das Plugin und die Zusammenarbeit.
 *   **Danke:** Ein großer Dank geht an das Team von [MediathekViewWeb.de](https://mediathekviewweb.de/) für die Bereitstellung der API, ohne die dieses Plugin nicht möglich wäre.
 *   **Disclaimer:** Dieses Plugin dient der Automatisierung des Zugriffs auf öffentlich verfügbare Inhalte. Bitte beachten Sie die Nutzungsbedingungen der jeweiligen Sender und Mediatheken. Die Nutzung erfolgt auf eigene Gefahr.
 
 ---
-## Letze Anpassung der Readme
-* Plugin: v0.0.0.67 (Fork)
+## Letzte Anpassung der Readme
+* Plugin: v0.0.0.76 (Fork)
