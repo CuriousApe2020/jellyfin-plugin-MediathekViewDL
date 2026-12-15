@@ -1,7 +1,7 @@
 ---
 name: "CuriousApes-MediathekView-Downloader"
 guid: "b24a1e41-befb-455c-8417-69b89f25c335"
-version: "0.0.0.74"
+version: "0.0.0.75"
 targetAbi: "12.0.0.0"
 framework: "net10.0"
 overview: "Sucht und lädt Inhalte aus den Mediatheken über die MediathekViewWeb-API. Community-Fork mit zusätzlichen Funktionen (Nebenspur-Erkennung, Originalversion-Sprachauflösung, Sender-übergreifende Tonspur-Gruppierung)."
@@ -18,6 +18,12 @@ artifacts:
 - "MediathekView.Api.CuriousApe2020Fork.dll"
 
 changelog: >
+  Fehlerbehebung: die Aufgabe "Temporaere Dateien bereinigen" durchsuchte
+  die Standardordner fuer Serien und Filme nicht. Wurde Jellyfin waehrend
+  eines Einbaus oder Downloads beendet, blieben dort halbe Kopien
+  (*.mvdl-tmp, bei Videos mehrere GB) dauerhaft liegen. Ein nicht lesbarer
+  Unterordner bricht die Suche ausserdem nicht mehr ab.
+
   Fehlerbehebung: endeten zwei Downloads kurz nacheinander, startete
   "Bibliothek nach Download scannen" zwei Scans statt einem. Jetzt genau
   ein Scan, sobald die Warteschlange leer ist.
