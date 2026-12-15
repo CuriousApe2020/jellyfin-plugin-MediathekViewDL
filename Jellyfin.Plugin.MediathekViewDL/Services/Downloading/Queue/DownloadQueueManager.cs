@@ -24,6 +24,7 @@ public sealed class DownloadQueueManager : IDownloadQueueManager, IDisposable
     private readonly ConcurrentDictionary<Guid, ActiveDownload> _activeDownloads = new();
     private readonly Channel<ActiveDownload> _queueChannel;
     private readonly object _semaphoreLock = new();
+    private readonly object _queueLock = new();
     private readonly IServiceScopeFactory _scopeFactory;
     private readonly ILogger<DownloadQueueManager> _logger;
     private readonly IConfigurationProvider _configurationProvider;
@@ -80,41 +81,46 @@ public sealed class DownloadQueueManager : IDownloadQueueManager, IDisposable
     {
         CleanupOldDownloads();
 
-        // A job reaches the history only once it finished. A subscription run while it still waits
-        // (a long queue takes hours) found the same item again and queued it a second time.
-        var plannedPaths = PlannedPaths(job);
-        var pending = _activeDownloads.Values.FirstOrDefault(d =>
-            d.Status is DownloadStatus.Queued or DownloadStatus.Downloading or DownloadStatus.Processing
-            && string.Equals(d.Job.ItemId, job.ItemId, StringComparison.Ordinal)
-            && d.PlannedPaths.Overlaps(plannedPaths));
-        if (pending is not null)
+        // Checking and adding happen under one lock: two subscription runs at the same time (the
+        // scheduled task and a manual run) would otherwise both find no pending job and both queue it.
+        lock (_queueLock)
         {
-            _logger.LogInformation("Not queueing '{Title}' again: it is still in the queue (ID: {Id}).", job.Title, pending.Id);
-            return;
-        }
-
-        var activeDownload = new ActiveDownload
-        {
-            Job = job,
-            Status = DownloadStatus.Queued,
-            SubscriptionId = subscriptionId,
-            PlannedPaths = plannedPaths,
-            // Linked to shutdown so Dispose() actually stops an in-progress download instead of
-            // letting it run on against a disposed service scope.
-            Cts = CancellationTokenSource.CreateLinkedTokenSource(_shutdownCts.Token)
-        };
-
-        if (_activeDownloads.TryAdd(activeDownload.Id, activeDownload))
-        {
-            if (_queueChannel.Writer.TryWrite(activeDownload))
+            // A job reaches the history only once it finished. A subscription run while it still waits
+            // (a long queue takes hours) found the same item again and queued it a second time.
+            var plannedPaths = PlannedPaths(job);
+            var pending = _activeDownloads.Values.FirstOrDefault(d =>
+                d.Status is DownloadStatus.Queued or DownloadStatus.Downloading or DownloadStatus.Processing
+                && string.Equals(d.Job.ItemId, job.ItemId, StringComparison.Ordinal)
+                && d.PlannedPaths.Overlaps(plannedPaths));
+            if (pending is not null)
             {
-                _logger.LogInformation("Queued download job '{Title}' (ID: {Id}).", job.Title, activeDownload.Id);
+                _logger.LogInformation("Not queueing '{Title}' again: it is still in the queue (ID: {Id}).", job.Title, pending.Id);
+                return;
             }
-            else
+
+            var activeDownload = new ActiveDownload
             {
-                _logger.LogError("Failed to write download job '{Title}' (ID: {Id}) to channel.", job.Title, activeDownload.Id);
-                activeDownload.Status = DownloadStatus.Failed;
-                activeDownload.ErrorMessage = "Internal error: Queue full or closed.";
+                Job = job,
+                Status = DownloadStatus.Queued,
+                SubscriptionId = subscriptionId,
+                PlannedPaths = plannedPaths,
+                // Linked to shutdown so Dispose() actually stops an in-progress download instead of
+                // letting it run on against a disposed service scope.
+                Cts = CancellationTokenSource.CreateLinkedTokenSource(_shutdownCts.Token)
+            };
+
+            if (_activeDownloads.TryAdd(activeDownload.Id, activeDownload))
+            {
+                if (_queueChannel.Writer.TryWrite(activeDownload))
+                {
+                    _logger.LogInformation("Queued download job '{Title}' (ID: {Id}).", job.Title, activeDownload.Id);
+                }
+                else
+                {
+                    _logger.LogError("Failed to write download job '{Title}' (ID: {Id}) to channel.", job.Title, activeDownload.Id);
+                    activeDownload.Status = DownloadStatus.Failed;
+                    activeDownload.ErrorMessage = "Internal error: Queue full or closed.";
+                }
             }
         }
     }
