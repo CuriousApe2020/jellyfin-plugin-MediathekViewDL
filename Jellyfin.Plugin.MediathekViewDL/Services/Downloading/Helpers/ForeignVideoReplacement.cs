@@ -21,7 +21,7 @@ public static class ForeignVideoReplacement
     public static void Complete(DownloadJob job, ILogger logger)
     {
         var oldVideo = job.ReplacesForeignVideo;
-        var newVideo = job.DownloadItems.FirstOrDefault(i => i.JobType == DownloadType.FFmpegDownload)?.DestinationPath;
+        var newVideo = job.DownloadItems.FirstOrDefault(i => i.JobType == DownloadType.FFmpegDownload)?.DestinationPath ?? job.ReplacementTarget;
         var audioItem = job.DownloadItems.FirstOrDefault(i => i.JobType == DownloadType.AudioExtraction && string.Equals(i.SourceUrl, oldVideo, StringComparison.Ordinal));
         if (oldVideo is null || newVideo is null || audioItem is null || !File.Exists(newVideo))
         {

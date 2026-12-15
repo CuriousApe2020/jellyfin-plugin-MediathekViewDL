@@ -61,4 +61,11 @@ public class DownloadJob
     /// differently); once the job succeeded the old file and the tracks it no longer needs go.
     /// </summary>
     public string? ReplacesForeignVideo { get; set; }
+
+    /// <summary>
+    /// Gets or sets the German video already on disk that takes over the audio of
+    /// <see cref="ReplacesForeignVideo"/>, for a job that downloads no video of its own (both versions
+    /// were on disk); null when the job's own video download is the target.
+    /// </summary>
+    public string? ReplacementTarget { get; set; }
 }

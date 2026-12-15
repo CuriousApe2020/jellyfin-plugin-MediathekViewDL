@@ -382,6 +382,22 @@ public sealed class AudioExtractionHandlerSyncTests : IDisposable
         _ffmpegMock.Verify(f => f.ExtractAudioFromWebAsync(It.IsAny<string>(), It.IsAny<string>(), It.IsAny<string>(), It.IsAny<bool>(), It.IsAny<bool>(), It.IsAny<bool>(), It.IsAny<IProgress<double>>(), It.IsAny<CancellationToken>()), Times.Never());
     }
 
+    [Theory]
+    [InlineData("Film.eng.mka")]
+    [InlineData("Film [AD].deu.mka")]
+    public void FindVideoNextTo_ShouldPickTheGermanVideo_WhenAnEnglishOneLiesNextToIt(string trackName)
+    {
+        // Arrange: "Film.eng.mka" matches the names of both videos; in the English one it would be
+        // the same audio twice. The audio description is German like the German video.
+        File.WriteAllText(Path.Combine(_directory, "Film.eng.mkv"), "english");
+
+        // Act
+        var video = AudioExtractionHandler.FindVideoNextTo(Path.Combine(_directory, trackName));
+
+        // Assert
+        Assert.Equal(_videoPath, video);
+    }
+
     [Fact]
     public void FindVideoNextTo_ShouldFindTheVideoOfAnAudioDescriptionTrack()
     {

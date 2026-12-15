@@ -213,6 +213,7 @@ Bei eingeschalteter **Qualität automatisch verbessern** werden außerdem `.eng.
 * Zuerst **über den Ton**, nur mit den Dateien auf der Platte: Musik und Geräusche sind in allen Sprachfassungen gleich, nur die Stimmen unterscheiden sich. Wo etwas einsetzt (Musik, eine Tür, ein Schuss), springt die Lautstärke in beiden Spuren im selben Moment; verglichen wird am Anfang, bei einem und zwei Dritteln und am Ende. Es wird **nichts heruntergeladen**.
 * Nur wenn der Ton keinen eindeutigen, überall gleichen Versatz ergibt und die Sendung noch angeboten wird: **über das Bild**, in der kleinsten Qualitätsstufe und in kurzen Abschnitten von den Servern des Senders gelesen (grob 100-150 MB pro Spur).
 * Passt ein Versatz, wird die vorhandene Datei verschoben in die `.mkv` eingebaut (ohne erneuten Download); ist die Fassung anders geschnitten, kommt sie als eigenes Video. Ließ sich nichts messen, bleibt die Datei und wird nach einer Woche erneut geprüft.
+* Liegen ein deutsches Video und eines in einer anderen Sprache nebeneinander (`Film.mkv` und `Film.eng.mkv` - Jellyfin zeigt zwei Versionen), wird der Ton des anderen synchron ins deutsche Video eingebaut, aus der Datei auf der Platte, und das andere Video danach entfernt. Ist es anders geschnitten, bleibt es als `Film - Englisch.mkv`. Eine `Film.eng.mka` gehört dabei immer zum deutschen Video, nicht zum englischen.
 
 ### 📥 Downloads
 (Tab: *Downloads*)

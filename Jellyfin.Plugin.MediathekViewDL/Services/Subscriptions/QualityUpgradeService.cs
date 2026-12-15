@@ -385,6 +385,12 @@ public class QualityUpgradeService : IQualityUpgradeService
         var history = await _historyRepository.GetBySubscriptionIdAsync(subscription.Id).ConfigureAwait(false);
         foreach (var entry in history ?? [])
         {
+            if (PlanMergeOfVersions(subscription, entry, claimed, planned) is { } merge)
+            {
+                jobs.Add(merge);
+                continue;
+            }
+
             var path = entry.DownloadPath;
             if (!IsAudioFile(path)
                 || claimed.Contains(path)
@@ -430,6 +436,88 @@ public class QualityUpgradeService : IQualityUpgradeService
         }
 
         return jobs;
+    }
+
+    /// <summary>
+    /// A German video and one in another language of the same film side by side ("Film.mkv" and
+    /// "Film.eng.mkv", Jellyfin shows two versions): the other language is built into the German video,
+    /// synchronised to its picture, taken from the file on disk - and that file goes afterwards. Cut
+    /// differently, it stays as a version of its own ("Film - Englisch.mkv").
+    /// </summary>
+    /// <returns>The job, or null when the entry is not part of such a pair.</returns>
+    private DownloadJob? PlanMergeOfVersions(Subscription subscription, DownloadHistoryEntry entry, HashSet<string> claimed, HashSet<string> planned)
+    {
+        var path = entry.DownloadPath;
+        if (!HasExtension(path, [".mkv"]) || !File.Exists(path))
+        {
+            return null;
+        }
+
+        var directory = Path.GetDirectoryName(path)!;
+        var language = AudioExtractionHandler.VideoLanguageOf(path);
+        string german;
+        string foreign;
+        if (language == "deu")
+        {
+            german = path;
+            var baseName = Path.GetFileNameWithoutExtension(path);
+            foreign = Directory.EnumerateFiles(directory, baseName + ".*.mkv")
+                .Where(f => Path.GetFileNameWithoutExtension(Path.GetFileNameWithoutExtension(f)) == baseName)
+                .Where(f => AudioExtractionHandler.VideoLanguageOf(f) is var l && l != "deu" && !OriginalVersionLanguagePolicy.IsUndefined(l))
+                .Order(StringComparer.Ordinal)
+                .FirstOrDefault() ?? string.Empty;
+        }
+        else if (!OriginalVersionLanguagePolicy.IsUndefined(language))
+        {
+            foreign = path;
+            german = Path.Combine(directory, Path.GetFileNameWithoutExtension(Path.GetFileNameWithoutExtension(path)) + ".mkv");
+        }
+        else
+        {
+            return null;
+        }
+
+        if (foreign.Length == 0 || !File.Exists(german) || !File.Exists(foreign))
+        {
+            return null;
+        }
+
+        var foreignLanguage = AudioExtractionHandler.VideoLanguageOf(foreign);
+        var trackPath = Path.ChangeExtension(german, null) + "." + foreignLanguage + ".mka";
+        var key = "merge:" + german;
+        if (File.Exists(trackPath)
+            || claimed.Contains(german)
+            || claimed.Contains(foreign)
+            || !planned.Add(key)
+            || _rejections.IsRejected(key))
+        {
+            // A track file in that language is checked by the track check first; the merge follows.
+            return null;
+        }
+
+        var title = Path.GetFileNameWithoutExtension(german);
+        var job = new DownloadJob
+        {
+            ItemId = entry.ItemId,
+            Title = $"Tonspur-Abgleich: {title}",
+            ItemInfo = new VideoInfo { Title = title, Language = "deu" },
+            ReplacesForeignVideo = foreign,
+            ReplacementTarget = german
+        };
+        job.DownloadItems.Add(new DownloadItem
+        {
+            SourceUrl = foreign,
+            DestinationPath = trackPath,
+            Language = foreignLanguage,
+            CleanAudioTrackLabel = subscription.Download.CleanAudioTrackLabels,
+            SourceItemId = entry.ItemId,
+            JobType = DownloadType.AudioExtraction
+        });
+
+        // Not again until this one ran.
+        _rejections.Reject(key, QualityUpgradeRejections.UnreachableLifetime);
+        _logger.LogInformation("'{German}' and '{Foreign}' are two versions of the same film; building the '{Language}' audio into the German one.", german, foreign, foreignLanguage);
+        return job;
     }
 
     /// <summary>

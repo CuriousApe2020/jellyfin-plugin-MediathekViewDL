@@ -54,6 +54,24 @@ public class ForeignVideoReplacementTests : IDisposable
     }
 
     [Fact]
+    public void Complete_ShouldRemoveTheEnglishVersion_WhenItWasMergedIntoTheGermanOneOnDisk()
+    {
+        // Arrange: no download - both versions were on disk, the German one named by the plan.
+        var old = Path.Combine(_dir, "Film.eng.mkv");
+        var german = Path.Combine(_dir, "Film.mkv");
+        File.WriteAllText(old, "english");
+        File.WriteAllText(german, "german + english");
+        var job = new DownloadJob { ItemId = "1", Title = "Film", ItemInfo = new VideoInfo { Title = "Film" }, ReplacesForeignVideo = old, ReplacementTarget = german };
+        job.DownloadItems.Add(new DownloadItem { JobType = DownloadType.AudioExtraction, SourceUrl = old, Language = "eng", DestinationPath = EmbeddedAudioTrack.HistoryPath(german, "eng") });
+
+        // Act
+        ForeignVideoReplacement.Complete(job, NullLogger.Instance);
+
+        // Assert
+        Assert.Equal(new[] { "Film.mkv" }, Directory.GetFiles(_dir).Select(Path.GetFileName));
+    }
+
+    [Fact]
     public void Complete_ShouldMoveTheOldFilesToItsOwnVersion_WhenItIsCutDifferently()
     {
         // Arrange: the handler moved the old video to "Film - Englisch.mkv".

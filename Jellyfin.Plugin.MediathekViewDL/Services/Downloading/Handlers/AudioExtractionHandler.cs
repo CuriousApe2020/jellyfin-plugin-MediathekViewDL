@@ -169,6 +169,12 @@ public class AudioExtractionHandler : IDownloadHandler
     /// <returns>The video, or null when there is none to build the track into.</returns>
     internal static string? FindVideo(DownloadItem item, DownloadJob job)
     {
+        // Two versions on disk being merged: the German one named by the plan.
+        if (job.ReplacementTarget is { } target)
+        {
+            return IsMatroska(target) && File.Exists(target) ? target : null;
+        }
+
         var downloaded = job.DownloadItems.FirstOrDefault(i => i.JobType == DownloadType.FFmpegDownload)?.DestinationPath;
         if (downloaded is not null)
         {
@@ -194,10 +200,17 @@ public class AudioExtractionHandler : IDownloadHandler
 
         // "Film.eng.mka", and "Film [AD].deu.mka" for an audio description.
         var trackName = Path.GetFileName(trackPath);
+        var trackLanguage = LanguageOf(trackName);
+        var isAudioDescription = trackName.Contains(" [AD]", StringComparison.Ordinal);
+
+        // With "Film.mkv" (German) and "Film.eng.mkv" side by side, "Film.eng.mka" matches both names;
+        // it belongs to the German one - in the English one it would only be the same audio twice. An
+        // audio description goes with the video in its own language.
         return Directory.EnumerateFiles(directory, "*.mkv")
             .Where(v => trackName.StartsWith(Path.GetFileNameWithoutExtension(v) + ".", StringComparison.Ordinal)
                 || trackName.StartsWith(Path.GetFileNameWithoutExtension(v) + " [", StringComparison.Ordinal))
-            .OrderByDescending(v => v.Length)
+            .OrderBy(v => string.Equals(VideoLanguageOf(v), trackLanguage, StringComparison.OrdinalIgnoreCase) == isAudioDescription ? 0 : 1)
+            .ThenByDescending(v => v.Length)
             .FirstOrDefault();
     }
 
@@ -208,6 +221,17 @@ public class AudioExtractionHandler : IDownloadHandler
     /// <returns>True for an existing local file.</returns>
     internal static bool IsLocalFile(string source) =>
         Path.IsPathFullyQualified(source) && !source.Contains("://", StringComparison.Ordinal) && File.Exists(source);
+
+    /// <summary>
+    /// The language a video file is named for: "Film.eng.mkv" is English, "Film.mkv" German.
+    /// </summary>
+    /// <param name="videoPath">The video.</param>
+    /// <returns>The normalized language.</returns>
+    internal static string VideoLanguageOf(string videoPath) =>
+        LanguageCodes.Normalize(Path.GetExtension(Path.GetFileNameWithoutExtension(videoPath)).TrimStart('.')) ?? "deu";
+
+    private static string? LanguageOf(string trackName) =>
+        LanguageCodes.Normalize(Path.GetExtension(Path.GetFileNameWithoutExtension(trackName)).TrimStart('.'));
 
     private static bool IsMatroska(string path) => string.Equals(Path.GetExtension(path), ".mkv", StringComparison.OrdinalIgnoreCase);
 
