@@ -483,7 +483,7 @@ public class SubscriptionProcessor : ISubscriptionProcessor
     /// <returns>How many of each.</returns>
     internal static (int NewItems, int Upgrades, int TrackChecks) CountJobKinds(IReadOnlyCollection<DownloadJob> jobs)
     {
-        var trackChecks = jobs.Count(j => j.DownloadItems.Any(i => i.JobType == DownloadType.AudioResync));
+        var trackChecks = jobs.Count(j => j.DownloadItems.Any(i => i.JobType == DownloadType.AudioResync) || j.ReplacementTarget is not null);
         var upgrades = jobs.Count(j => j.VersionUpgrade is not null
             || (j.DownloadItems.Any(i => i.ReplaceFilePath is not null) && j.DownloadItems.All(i => i.JobType != DownloadType.AudioResync)));
         return (jobs.Count - trackChecks - upgrades, upgrades, trackChecks);

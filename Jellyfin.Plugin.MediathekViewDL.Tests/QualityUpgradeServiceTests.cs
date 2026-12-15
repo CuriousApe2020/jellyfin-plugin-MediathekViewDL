@@ -573,6 +573,27 @@ public sealed class QualityUpgradeServiceTests : IDisposable
     }
 
     [Fact]
+    public async Task BuildUpgradeJobsAsync_ShouldMergeTheEnglishVersionIntoTheGermanOne_WhenBothAreOnDisk()
+    {
+        // Arrange: "Bond.mkv" and "Bond.eng.mkv" side by side - Jellyfin shows two versions.
+        Record("bond", HdMirror, _videoPath);
+        var english = Path.Combine(_directory, "Bond.eng.mkv");
+        File.WriteAllText(english, "english");
+        Record("bond-eng", EngHd, english);
+
+        // Act
+        var jobs = await Run(Bond());
+
+        // Assert: one job, its English audio taken from the file on disk into the German video.
+        var job = Assert.Single(jobs, j => j.ReplacementTarget is not null);
+        Assert.Equal((_videoPath, english), (job.ReplacementTarget, job.ReplacesForeignVideo));
+        Assert.StartsWith("Tonspur-Abgleich: ", job.Title, StringComparison.Ordinal);
+        var item = Assert.Single(job.DownloadItems);
+        Assert.Equal(DownloadType.AudioExtraction, item.JobType);
+        Assert.Equal((english, Path.Combine(_directory, "Bond.eng.mka"), "eng"), (item.SourceUrl, item.DestinationPath, item.Language));
+    }
+
+    [Fact]
     public async Task BuildUpgradeJobsAsync_ShouldQueueASyncCheck_ForAnAudioTrackFileNextToTheVideo()
     {
         // Arrange: the video is already best; the English track was stored next to it unchecked.

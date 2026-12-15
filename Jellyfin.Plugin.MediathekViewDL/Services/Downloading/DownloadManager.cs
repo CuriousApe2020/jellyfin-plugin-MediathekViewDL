@@ -321,8 +321,9 @@ public class DownloadManager : IDownloadManager
     private static bool ForeignAudioArrived(DownloadJob job, IReadOnlyList<DownloadItemResult> results)
     {
         var audio = job.DownloadItems.FirstOrDefault(i => i.JobType == DownloadType.AudioExtraction && string.Equals(i.SourceUrl, job.ReplacesForeignVideo, StringComparison.Ordinal));
+        var downloadsVideo = job.DownloadItems.Any(i => i.JobType == DownloadType.FFmpegDownload);
         return audio is not null
-            && results.Any(r => r.JobType == DownloadType.FFmpegDownload && r.Success)
+            && (!downloadsVideo || results.Any(r => r.JobType == DownloadType.FFmpegDownload && r.Success))
             && results.Any(r => r.JobType == DownloadType.AudioExtraction && r.Success && !r.Skipped && string.Equals(r.DestinationPath, audio.DestinationPath, StringComparison.Ordinal));
     }
 
