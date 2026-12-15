@@ -1,7 +1,7 @@
 ---
 name: "CuriousApes-MediathekView-Downloader"
 guid: "b24a1e41-befb-455c-8417-69b89f25c335"
-version: "0.0.0.69"
+version: "0.0.0.70"
 targetAbi: "12.0.0.0"
 framework: "net10.0"
 overview: "Sucht und lädt Inhalte aus den Mediatheken über die MediathekViewWeb-API. Community-Fork mit zusätzlichen Funktionen (Nebenspur-Erkennung, Originalversion-Sprachauflösung, Sender-übergreifende Tonspur-Gruppierung)."
@@ -18,6 +18,17 @@ artifacts:
 - "MediathekView.Api.CuriousApe2020Fork.dll"
 
 changelog: >
+  Aus dem Original-Plugin (CatNoir2006, 0.8.4.5) uebernommen:
+  MediathekViewWeb als Metadaten-Anbieter fuer Serien, Episoden und Filme
+  und als Untertitel-Anbieter (Bibliothek verwalten -> Metadaten- bzw.
+  Untertitel-Downloader). Die Untertitel-URL wird jetzt immer in die Datei
+  eingebettet, auch wenn Untertitel nicht geladen werden.
+  Angepasst: der Untertitel-Anbieter bietet bei der Suche keine Treffer
+  einer anderen Laenge an (mehr als 30 Sekunden Abweichung - andere
+  Schnittfassung, Hoerfassung, Trailer) und sortiert die uebrigen nach
+  Naehe der Laenge.
+
+  Zuvor in 0.0.0.69:
   Fehlerbehebung: lagen "Film.mkv" (deutsch) und "Film.eng.mkv" nebeneinander,
   ordnete der Tonspur-Abgleich eine "Film.eng.mka" dem englischen Video zu
   und baute dort dieselbe Tonspur ein zweites Mal ein (z.B. "Eternal", "A
