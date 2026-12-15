@@ -275,8 +275,10 @@ public class QualityUpgradeService : IQualityUpgradeService
             anyReachable = true;
             if (remoteHeight <= localHeight)
             {
+                // The candidates come best first: when the best one reached is not sharper, the ones
+                // after it (its mirror, the lower qualities) are not either - no need to ask for them.
                 _logger.LogInformation("Not upgrading '{Title}': '{Url}' is {RemoteHeight}p, the file on disk already {LocalHeight}p.", item.Title, url, remoteHeight, localHeight);
-                continue;
+                break;
             }
 
             var frameRate = local.FrameRate ?? remote.FrameRate;
