@@ -66,7 +66,9 @@ Dies ist ein Fork von **[CatNoir2006/jellyfin-plugin-MediathekViewDL](https://gi
 **Voraussetzungen:** Jellyfin **12** (Plugin-ABI 12.0). ffmpeg bringt Jellyfin selbst mit.
 
 > [!IMPORTANT]
-> **Nicht zusammen mit dem Original-Plugin betreiben.** Beide würden dieselben Mediatheken abfragen und sich gegenseitig in die Quere kommen (z.B. zwei Anbieter namens „MediathekViewWeb“). Das Original bitte vorher unter *Dashboard → Plugins* deinstallieren. Der Fork hat eine eigene Plugin-ID – **Einstellungen, Abos und Download-Verlauf werden nicht übernommen** und müssen neu angelegt werden. Bereits vorhandene Dateien erkennt die erweiterte Duplikaterkennung im Zielordner.
+> **Eine vorhandene Installation des Originals wird nicht beschädigt.** Der Fork ist ein eigenständiges Plugin mit eigener Plugin-ID, eigenem Ordner, eigenen Einstellungen, eigener Datenbank (Abos, Download-Verlauf) und eigenen Schnittstellen. Installieren, Aktualisieren oder Entfernen des Forks lässt Einstellungen, Abos und Verlauf des Originals unverändert – umgekehrt werden sie aber auch **nicht übernommen** und müssen im Fork neu angelegt werden. Bereits vorhandene Dateien erkennt die erweiterte Duplikaterkennung im Zielordner.
+>
+> **Der Parallelbetrieb beider Plugins ist weder vorgesehen noch getestet.** Bekannte Überschneidungen: Beide melden sich in Jellyfin als Anbieter „MediathekViewWeb“ und als Live-TV-Tuner „Zapp“ an, und jedes räumt beim Start temporäre Dateien (`*.mvdl-tmp`) auch des anderen weg. Bitte immer nur eines der beiden aktiv haben – das andere unter *Dashboard → Plugins* deaktivieren oder deinstallieren.
 
 ### 📦 Über das Plugin-Repository (empfohlen)
 
