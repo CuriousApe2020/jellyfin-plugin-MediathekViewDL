@@ -308,7 +308,7 @@ public class DownloadsController : ControllerBase
             ItemId = item.Id,
             Title = item.Title,
             ItemInfo = videoInfo,
-            MediaMetadata = MediaMetadataFactory.Create(item, videoUrl, subtitleUrl, videoInfo),
+            MediaMetadata = MediaMetadataFactory.Create(item, videoUrl, subtitle?.Url, videoInfo),
         };
 
         job.DownloadItems.Add(new DownloadItem { SourceUrl = videoUrl, DestinationPath = paths.MainFilePath, JobType = DownloadType.FFmpegDownload, CleanAudioTrackLabel = config.SubscriptionDefaults.DownloadSettings.CleanAudioTrackLabels });
@@ -405,7 +405,7 @@ public class DownloadsController : ControllerBase
             ItemId = item.Id,
             Title = item.Title,
             ItemInfo = videoInfo,
-            MediaMetadata = MediaMetadataFactory.Create(item, videoUrl, subtitleUrl, videoInfo),
+            MediaMetadata = MediaMetadataFactory.Create(item, videoUrl, subtitle?.Url, videoInfo),
         };
 
         job.DownloadItems.Add(new DownloadItem { SourceUrl = videoUrl, DestinationPath = videoDestinationPath, JobType = DownloadType.FFmpegDownload, CleanAudioTrackLabel = config.SubscriptionDefaults.DownloadSettings.CleanAudioTrackLabels });
