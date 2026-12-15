@@ -270,7 +270,7 @@ Das Plugin stellt **MediathekViewWeb** als Metadatenquelle für **Serien**, **Ep
 *   **Externer Link:** Elemente erhalten einen Link zur Sendungsseite in der Mediathek des Senders (bzw. eine MediathekViewWeb-Suche, falls keine Seite bekannt ist).
 *   **Identifizieren:** Serien und Filme können über *Identifizieren* manuell einem MediathekViewWeb-Thema bzw. -Eintrag zugeordnet werden (Jellyfin bietet *Identifizieren* nicht für Episoden an).
 *   **Filme:** Das Sendedatum wird bei Filmen nicht als Erscheinungsdatum/-jahr übernommen, da es nichts über das Produktionsjahr aussagt.
-*   Bilder werden (noch) nicht bereitgestellt, da MediathekViewWeb keine liefert.
+*   **Bilder:** MediathekViewWeb selbst liefert keine. Unter *Bild-Downloader* lässt sich aber **MediathekViewWeb** für Episoden und Filme anhaken: Die Sendung wird wie oben erkannt und das Vorschaubild von ihrer Seite beim Sender angeboten (dasselbe, das ein Download als `-thumb.jpg` ablegt) - als Episodenbild, bei Filmen als Vorschau- und Hintergrundbild. So bekommen auch ältere Folgen ohne `-thumb.jpg` und fremde Dateien das Senderbild. Ist die Sendungsseite nicht mehr erreichbar, gibt es kein Bild; Serien-Poster werden nicht geliefert.
 
 ### 💬 Untertitelprovider
 (Jellyfin: *Dashboard → Bibliotheken → Bibliothek verwalten → Untertitel-Downloads*)
