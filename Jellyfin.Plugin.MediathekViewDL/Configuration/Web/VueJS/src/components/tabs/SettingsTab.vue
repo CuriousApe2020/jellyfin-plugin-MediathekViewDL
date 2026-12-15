@@ -60,6 +60,7 @@ const defDownloadFullVideoSecondaryAudio = ref(false)
 const defDetectUndetectedSecondaryAudio = ref(false)
 const defDetectCrossResultAudioVariants = ref(false)
 const defAddAudioToExistingEpisodes = ref(false)
+const defSearchLanguageVersions = ref(false)
 const defCleanAudioTrackLabels = ref(false)
 const defAlwaysCreateSubfolder = ref(false)
 const defEnhancedDuplicateDetection = ref(false)
@@ -234,6 +235,7 @@ async function loadConfig() {
     defDetectUndetectedSecondaryAudio.value = defDl.DetectUndetectedSecondaryAudio ?? false
     defDetectCrossResultAudioVariants.value = defDl.DetectCrossResultAudioVariants ?? false
     defAddAudioToExistingEpisodes.value = defDl.AddAudioToExistingEpisodes ?? false
+    defSearchLanguageVersions.value = defDl.SearchLanguageVersions ?? false
     defCleanAudioTrackLabels.value = defDl.CleanAudioTrackLabels ?? false
     defAlwaysCreateSubfolder.value = defDl.AlwaysCreateSubfolder ?? false
     defEnhancedDuplicateDetection.value = defDl.EnhancedDuplicateDetection ?? false
@@ -344,6 +346,7 @@ async function saveConfig() {
         DetectUndetectedSecondaryAudio: defDetectUndetectedSecondaryAudio.value,
         DetectCrossResultAudioVariants: defDetectCrossResultAudioVariants.value,
         AddAudioToExistingEpisodes: defAddAudioToExistingEpisodes.value,
+        SearchLanguageVersions: defSearchLanguageVersions.value,
         CleanAudioTrackLabels: defCleanAudioTrackLabels.value,
         AlwaysCreateSubfolder: defAlwaysCreateSubfolder.value,
         EnhancedDuplicateDetection: defEnhancedDuplicateDetection.value,
@@ -786,6 +789,10 @@ onMounted(() => {
                 <label><input v-model="defAddAudioToExistingEpisodes" type="checkbox"> Sprachfassungen nachträglich zu vorhandenen Folgen hinzufügen</label>
                 <p class="field-desc">Taucht eine Sprachfassung erst auf, wenn die Folge schon auf der Platte liegt, wird sie geladen, mit der Folge synchronisiert und ihre Tonspur in die Folge eingebaut. <strong>Setzt "Erweiterte Duplikaterkennung" voraus.</strong></p>
                 <p v-if="duplicateDetectionConflict" class="field-error">{{ duplicateDetectionMessage }}</p>
+              </div>
+              <div class="checkbox-field">
+                <label><input v-model="defSearchLanguageVersions" type="checkbox"> In der Mediathek nach Sprachfassungen vorhandener Videos suchen</label>
+                <p class="field-desc">Sucht in der Mediathek nach anderen Sprachfassungen der deutschen Videos dieses Abos - auch wenn die Suche des Abos sie nicht (mehr) findet. Die Sendung wird über den Download-Verlauf bzw. die in der Datei eingebetteten Metadaten erkannt, dann wird z.B. nach „Titel (Englisch)“ gesucht. Eine Fassung in einer Sprache, die das Abo behält, wird geladen, mit der Folge synchronisiert und eingebaut; ist sie anders geschnitten, kommt sie als eigene Version. Jedes Video wird höchstens einmal pro Woche geprüft, pro Lauf höchstens 25.</p>
               </div>
               <div class="checkbox-field">
                 <label><input v-model="defDownloadFullVideoSecondaryAudio" type="checkbox"> Vollständiges Video für zusätzliche Sprachfassungen herunterladen</label>

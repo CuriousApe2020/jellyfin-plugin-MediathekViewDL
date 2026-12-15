@@ -11,6 +11,7 @@ using Jellyfin.Plugin.MediathekViewDL.CuriousApe2020Fork.Configuration;
 using Jellyfin.Plugin.MediathekViewDL.CuriousApe2020Fork.Configuration.SubscriptionSettings;
 using Jellyfin.Plugin.MediathekViewDL.Data;
 using Jellyfin.Plugin.MediathekViewDL.Services.Downloading.Clients;
+using Jellyfin.Plugin.MediathekViewDL.Services.Downloading.Handlers;
 using Jellyfin.Plugin.MediathekViewDL.Services.Downloading.Models;
 using Jellyfin.Plugin.MediathekViewDL.Services.Downloading.Queue;
 using Jellyfin.Plugin.MediathekViewDL.Services.Downloading.Sync;
@@ -43,6 +44,7 @@ public class SubscriptionProcessor : ISubscriptionProcessor
     private readonly IVideoQualitySelector _qualitySelector;
     private readonly SubtitleJobBuilder _subtitleJobBuilder;
     private readonly IQualityUpgradeService _qualityUpgradeService;
+    private readonly ILanguageVersionFinder? _languageVersionFinder;
 
     /// <summary>
     /// Initializes a new instance of the <see cref="SubscriptionProcessor"/> class.
@@ -61,6 +63,7 @@ public class SubscriptionProcessor : ISubscriptionProcessor
     /// <param name="qualitySelector">The video quality selector.</param>
     /// <param name="subtitleJobBuilder">Adds the subtitles the subscription wants to a job.</param>
     /// <param name="qualityUpgradeService">Replaces downloaded videos with a better quality of the same length.</param>
+    /// <param name="languageVersionFinder">Looks up other language versions of downloaded videos; null leaves that out.</param>
     public SubscriptionProcessor(
         ILogger<SubscriptionProcessor> logger,
         IMediathekViewApiClient apiClient,
@@ -75,7 +78,8 @@ public class SubscriptionProcessor : ISubscriptionProcessor
         IUndefinedAudioLanguageBackfill undefinedAudioLanguageBackfill,
         IVideoQualitySelector qualitySelector,
         SubtitleJobBuilder subtitleJobBuilder,
-        IQualityUpgradeService qualityUpgradeService)
+        IQualityUpgradeService qualityUpgradeService,
+        ILanguageVersionFinder? languageVersionFinder = null)
     {
         _logger = logger;
         _apiClient = apiClient;
@@ -91,6 +95,7 @@ public class SubscriptionProcessor : ISubscriptionProcessor
         _qualitySelector = qualitySelector;
         _subtitleJobBuilder = subtitleJobBuilder;
         _qualityUpgradeService = qualityUpgradeService;
+        _languageVersionFinder = languageVersionFinder;
     }
 
     /// <inheritdoc/>
@@ -438,6 +443,7 @@ public class SubscriptionProcessor : ISubscriptionProcessor
             }
 
             await AddQualityUpgradesAsync(subscription, downloadedItems, jobs, cancellationToken).ConfigureAwait(false);
+            await AddLanguageVersionsAsync(subscription, jobs, cancellationToken).ConfigureAwait(false);
             return jobs;
         }
 
@@ -452,6 +458,7 @@ public class SubscriptionProcessor : ISubscriptionProcessor
         }
 
         await AddQualityUpgradesAsync(subscription, downloadedItems, jobs, cancellationToken).ConfigureAwait(false);
+        await AddLanguageVersionsAsync(subscription, jobs, cancellationToken).ConfigureAwait(false);
         return jobs;
     }
 
@@ -483,7 +490,7 @@ public class SubscriptionProcessor : ISubscriptionProcessor
     /// <returns>How many of each.</returns>
     internal static (int NewItems, int Upgrades, int TrackChecks) CountJobKinds(IReadOnlyCollection<DownloadJob> jobs)
     {
-        var trackChecks = jobs.Count(j => j.DownloadItems.Any(i => i.JobType == DownloadType.AudioResync) || j.ReplacementTarget is not null);
+        var trackChecks = jobs.Count(j => j.DownloadItems.Any(i => i.JobType == DownloadType.AudioResync) || j.ReplacementTarget is not null || j.IsLanguageVersionLookup);
         var upgrades = jobs.Count(j => j.VersionUpgrade is not null
             || (j.DownloadItems.Any(i => i.ReplaceFilePath is not null) && j.DownloadItems.All(i => i.JobType != DownloadType.AudioResync)));
         return (jobs.Count - trackChecks - upgrades, upgrades, trackChecks);
@@ -501,6 +508,49 @@ public class SubscriptionProcessor : ISubscriptionProcessor
         }
 
         jobs.AddRange(await _qualityUpgradeService.BuildUpgradeJobsAsync(subscription, downloadedItems, cancellationToken).ConfigureAwait(false));
+    }
+
+    /// <summary>
+    /// Adds a job for each German video of the subscription that MediathekViewWeb offers in another
+    /// language it keeps. Videos other jobs of this run already work on are left for the next run.
+    /// </summary>
+    private async Task AddLanguageVersionsAsync(Subscription subscription, List<DownloadJob> jobs, CancellationToken cancellationToken)
+    {
+        if (_languageVersionFinder is null || !subscription.Download.SearchLanguageVersions)
+        {
+            return;
+        }
+
+        var claimed = new HashSet<string>(StringComparer.Ordinal);
+        foreach (var job in jobs)
+        {
+            foreach (var item in job.DownloadItems)
+            {
+                claimed.Add(item.DestinationPath);
+                if (item.ReplaceFilePath is not null)
+                {
+                    claimed.Add(item.ReplaceFilePath);
+                }
+
+                if (item.JobType is DownloadType.AudioExtraction or DownloadType.AudioResync
+                    && AudioExtractionHandler.FindVideoNextTo(item.DestinationPath) is { } video)
+                {
+                    claimed.Add(video);
+                }
+            }
+
+            if (job.VersionUpgrade is { } plan)
+            {
+                claimed.Add(plan.OldVideoPath);
+            }
+
+            if (job.ReplacementTarget is not null)
+            {
+                claimed.Add(job.ReplacementTarget);
+            }
+        }
+
+        jobs.AddRange(await _languageVersionFinder.FindAsync(subscription, claimed, cancellationToken).ConfigureAwait(false));
     }
 
     /// <summary>

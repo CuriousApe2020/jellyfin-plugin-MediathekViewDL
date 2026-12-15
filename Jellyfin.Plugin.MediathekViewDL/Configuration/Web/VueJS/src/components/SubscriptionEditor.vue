@@ -128,6 +128,7 @@ watch(() => props.subscription, (newVal) => {
         copy.Download.StrictResolution = copy.Download.StrictResolution ?? false
         copy.Download.SkipVideoQualityProbing = copy.Download.SkipVideoQualityProbing ?? true
         copy.Download.UpgradeQuality = copy.Download.UpgradeQuality ?? false
+        copy.Download.SearchLanguageVersions = copy.Download.SearchLanguageVersions ?? false
         copy.Download.ReplaceDespiteLostSubtitles = copy.Download.ReplaceDespiteLostSubtitles ?? false
         editedSub.value = copy
         // Reset active tab when a new subscription is opened
@@ -388,6 +389,12 @@ function updateDate(target, field, value) {
                                 </label>
                                 <p class="field-desc">Taucht eine Sprachfassung erst auf, wenn die Folge schon auf der Platte liegt, wird sie geladen, mit der Folge synchronisiert und ihre Tonspur in die Folge eingebaut. Ohne diese Option entsteht ein zweites Video. <strong>Setzt "Erweiterte Duplikaterkennung" voraus</strong> - nur sie liest die Bibliothek überhaupt ein.</p>
                                 <p v-if="duplicateDetectionConflict" class="field-error">{{ duplicateDetectionMessage }}</p>
+                            </div>
+                            <div class="checkbox-field">
+                                <label>
+                                    <input v-model="editedSub.Download.SearchLanguageVersions" type="checkbox"> In der Mediathek nach Sprachfassungen vorhandener Videos suchen
+                                </label>
+                                <p class="field-desc">Sucht in der Mediathek nach anderen Sprachfassungen der deutschen Videos dieses Abos - auch wenn die Suche des Abos sie nicht (mehr) findet. Die Sendung wird über den Download-Verlauf bzw. die in der Datei eingebetteten Metadaten erkannt, dann wird z.B. nach „Titel (Englisch)“ gesucht. Eine Fassung in einer Sprache, die das Abo behält, wird geladen, mit der Folge synchronisiert und eingebaut; ist sie anders geschnitten, kommt sie als eigene Version. Jedes Video wird höchstens einmal pro Woche geprüft, pro Lauf höchstens 25.</p>
                             </div>
                             <div class="checkbox-field">
                                 <label>

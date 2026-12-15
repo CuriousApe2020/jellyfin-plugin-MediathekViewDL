@@ -33,6 +33,7 @@ export const SubscriptionFactory = {
       DetectUndetectedSecondaryAudio: defaults.DownloadSettings?.DetectUndetectedSecondaryAudio || false,
       DetectCrossResultAudioVariants: defaults.DownloadSettings?.DetectCrossResultAudioVariants || false,
       AddAudioToExistingEpisodes: defaults.DownloadSettings?.AddAudioToExistingEpisodes || false,
+      SearchLanguageVersions: defaults.DownloadSettings?.SearchLanguageVersions || false,
       CleanAudioTrackLabels: defaults.DownloadSettings?.CleanAudioTrackLabels || false
     },
     Series: {
