@@ -497,6 +497,23 @@ public sealed class QualityUpgradeServiceTests : IDisposable
     }
 
     [Fact]
+    public async Task BuildUpgradeJobsAsync_ShouldStopProbing_OnceTheBestReachableVersionIsNotSharper()
+    {
+        // Arrange: the best offered file is no sharper than the one on disk.
+        SetProbe(Hd, 270, _length);
+        SetProbe(Sd, 270, _length);
+
+        // Act
+        var jobs = await Run(Bond());
+
+        // Assert: its mirror and the lower qualities are not asked for.
+        Assert.Empty(jobs);
+        _ffmpegMock.Verify(f => f.GetMediaInfoAsync(Hd, It.IsAny<CancellationToken>()), Times.Once());
+        _ffmpegMock.Verify(f => f.GetMediaInfoAsync(HdMirror, It.IsAny<CancellationToken>()), Times.Never());
+        _ffmpegMock.Verify(f => f.GetMediaInfoAsync(Sd, It.IsAny<CancellationToken>()), Times.Never());
+    }
+
+    [Fact]
     public async Task BuildUpgradeJobsAsync_ShouldNotProbeAnything_WhenTheBestQualityIsAlreadyOnDisk()
     {
         // Arrange: the history holds the old and the upgraded URL.

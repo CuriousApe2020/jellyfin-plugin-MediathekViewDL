@@ -314,12 +314,26 @@ public class AudioExtractionHandler : IDownloadHandler
                 }
 
                 item.DestinationPath = EmbeddedAudioTrack.HistoryPath(videoPath, languageCode);
-                _logger.LogInformation(
-                    "Built the '{Language}' audio of '{Title}' into '{Video}', moved by {Offset:0.000} s to fit the picture.",
-                    languageCode,
-                    job.Title,
-                    videoPath,
-                    -verdict.Offset);
+                if (Math.Abs(verdict.Offset) < 0.045)
+                {
+                    // Within about a frame (also "-0.000"): below what anyone hears or measuring tells apart.
+                    _logger.LogInformation(
+                        "Built the '{Language}' audio of '{Title}' into '{Video}'; it was in sync (within {Offset:0.000} s).",
+                        languageCode,
+                        job.Title,
+                        videoPath,
+                        Math.Abs(verdict.Offset));
+                }
+                else
+                {
+                    _logger.LogInformation(
+                        "Built the '{Language}' audio of '{Title}' into '{Video}', moved by {Offset:0.000} s to fit the picture.",
+                        languageCode,
+                        job.Title,
+                        videoPath,
+                        -verdict.Offset);
+                }
+
                 return true;
             }
 
