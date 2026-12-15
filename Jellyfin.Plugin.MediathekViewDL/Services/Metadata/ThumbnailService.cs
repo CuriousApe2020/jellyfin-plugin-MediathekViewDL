@@ -185,6 +185,32 @@ public partial class ThumbnailService : IThumbnailService
         }
     }
 
+    /// <inheritdoc />
+    public async Task<Uri?> FindImageAsync(string? websiteUrl, CancellationToken cancellationToken)
+    {
+        if (!Uri.TryCreate(websiteUrl, UriKind.Absolute, out var pageUrl) || !IsAllowed(pageUrl))
+        {
+            return null;
+        }
+
+        try
+        {
+            var client = _httpClientFactory.CreateClient(HttpClientName);
+            var html = await GetPageAsync(client, pageUrl, cancellationToken).ConfigureAwait(false);
+            var imageUrl = html is null ? null : FindImageUrl(html, pageUrl, _configurationProvider.ConfigurationOrNull?.Network.AllowHttp ?? false);
+            return imageUrl is not null && IsAllowed(imageUrl) ? imageUrl : null;
+        }
+        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+        {
+            throw;
+        }
+        catch (Exception ex)
+        {
+            _logger.LogDebug(ex, "Could not read the preview image of '{Url}'.", pageUrl);
+            return null;
+        }
+    }
+
     private static IEnumerable<string> FindMetaContents(string html, string key)
     {
         foreach (Match tag in MetaTag().Matches(html))

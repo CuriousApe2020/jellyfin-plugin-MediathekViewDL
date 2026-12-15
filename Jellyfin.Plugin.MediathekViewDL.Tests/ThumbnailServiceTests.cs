@@ -322,4 +322,30 @@ public class ThumbnailServiceTests : IDisposable
         Assert.False(stored);
         Assert.Empty(_requestedUrls);
     }
+
+    [Fact]
+    public async Task FindImageAsync_ShouldReturnTheImageNamedOnThePage_WithoutDownloadingIt()
+    {
+        // Arrange
+        Respond("https://www.zdf.de/filme/eternal-100.html", "text/html", """<meta property="og:image" content="https://www.zdf.de/assets/eternal~1280x720">""");
+
+        // Act
+        var image = await _service.FindImageAsync("https://www.zdf.de/filme/eternal-100.html", CancellationToken.None);
+
+        // Assert
+        Assert.Equal("https://www.zdf.de/assets/eternal~1280x720", image?.AbsoluteUri);
+        Assert.DoesNotContain("https://www.zdf.de/assets/eternal~1280x720", _requestedUrls);
+    }
+
+    [Theory]
+    [InlineData(null)]
+    [InlineData("https://www.zdf.de/gibt-es-nicht.html")]
+    public async Task FindImageAsync_ShouldReturnNull_WithoutAPageOrImage(string? page)
+    {
+        // Act
+        var image = await _service.FindImageAsync(page, CancellationToken.None);
+
+        // Assert
+        Assert.Null(image);
+    }
 }
