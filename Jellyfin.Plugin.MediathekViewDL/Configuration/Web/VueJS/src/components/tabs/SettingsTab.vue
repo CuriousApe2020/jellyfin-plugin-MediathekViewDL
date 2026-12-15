@@ -482,8 +482,20 @@ async function copyConfig() {
   }
 }
 
-function selectPath(targetRef, header) {
-  if (!Dashboard) return
+// Path refs selectable via the directory picker. The template passes the key instead of the ref itself,
+// because Vue auto-unwraps refs in templates (the callback would otherwise receive the plain string value).
+const pathRefs = {
+  defaultDownloadPath,
+  subscriptionShowPath,
+  subscriptionMoviePath,
+  manualShowPath,
+  manualMoviePath,
+  tempDownloadPath
+}
+
+function selectPath(pathKey, header) {
+  const targetRef = pathRefs[pathKey]
+  if (!targetRef || !Dashboard) return
   try {
     const picker = new Dashboard.DirectoryBrowser()
     picker.show({
@@ -561,7 +573,7 @@ onMounted(() => {
             <label class="field-label">Globaler Standard Download Pfad <span class="badge-deprecated">Veraltet</span></label>
             <div class="path-row">
               <input v-model="defaultDownloadPath" type="text" class="field-input" placeholder="Leer lassen für Standard">
-              <button type="button" class="btn btn-secondary btn-sm" @click="selectPath(defaultDownloadPath, 'Globalen Standard Download Pfad wählen')" title="Ordner auswählen">📁</button>
+              <button type="button" class="btn btn-secondary btn-sm" @click="selectPath('defaultDownloadPath', 'Globalen Standard Download Pfad wählen')" title="Ordner auswählen">📁</button>
             </div>
             <p class="field-desc">Der globale Fallback-Ordner für alle Downloads. <span style="color:#f87171;font-weight:bold;">Hinweis: Dieser Pfad ist veraltet und wird in einer zukünftigen Version entfernt.</span></p>
           </div>
@@ -570,7 +582,7 @@ onMounted(() => {
             <label class="field-label">Standard Serien Pfad (Abo)</label>
             <div class="path-row">
               <input v-model="subscriptionShowPath" type="text" class="field-input" placeholder="Leer lassen für Standard">
-              <button type="button" class="btn btn-secondary btn-sm" @click="selectPath(subscriptionShowPath, 'Standard Serien Pfad (Abo) wählen')" title="Ordner auswählen">📁</button>
+              <button type="button" class="btn btn-secondary btn-sm" @click="selectPath('subscriptionShowPath', 'Standard Serien Pfad (Abo) wählen')" title="Ordner auswählen">📁</button>
             </div>
             <p class="field-desc">Standard-Ordner für Serien-Downloads in Abonnements.</p>
           </div>
@@ -579,7 +591,7 @@ onMounted(() => {
             <label class="field-label">Standard Film Pfad (Abo)</label>
             <div class="path-row">
               <input v-model="subscriptionMoviePath" type="text" class="field-input" placeholder="Leer lassen für Standard">
-              <button type="button" class="btn btn-secondary btn-sm" @click="selectPath(subscriptionMoviePath, 'Standard Film Pfad (Abo) wählen')" title="Ordner auswählen">📁</button>
+              <button type="button" class="btn btn-secondary btn-sm" @click="selectPath('subscriptionMoviePath', 'Standard Film Pfad (Abo) wählen')" title="Ordner auswählen">📁</button>
             </div>
             <p class="field-desc">Standard-Ordner für Film-Downloads in Abonnements.</p>
           </div>
@@ -588,7 +600,7 @@ onMounted(() => {
             <label class="field-label">Standard Serien Pfad (Manuell)</label>
             <div class="path-row">
               <input v-model="manualShowPath" type="text" class="field-input" placeholder="Leer lassen für Standard">
-              <button type="button" class="btn btn-secondary btn-sm" @click="selectPath(manualShowPath, 'Standard Serien Pfad (Manuell) wählen')" title="Ordner auswählen">📁</button>
+              <button type="button" class="btn btn-secondary btn-sm" @click="selectPath('manualShowPath', 'Standard Serien Pfad (Manuell) wählen')" title="Ordner auswählen">📁</button>
             </div>
             <p class="field-desc">Standard-Ordner für manuelle Serien-Downloads.</p>
           </div>
@@ -597,7 +609,7 @@ onMounted(() => {
             <label class="field-label">Standard Film Pfad (Manuell)</label>
             <div class="path-row">
               <input v-model="manualMoviePath" type="text" class="field-input" placeholder="Leer lassen für Standard">
-              <button type="button" class="btn btn-secondary btn-sm" @click="selectPath(manualMoviePath, 'Standard Film Pfad (Manuell) wählen')" title="Ordner auswählen">📁</button>
+              <button type="button" class="btn btn-secondary btn-sm" @click="selectPath('manualMoviePath', 'Standard Film Pfad (Manuell) wählen')" title="Ordner auswählen">📁</button>
             </div>
             <p class="field-desc">Standard-Ordner für manuelle Film-Downloads.</p>
           </div>
@@ -606,7 +618,7 @@ onMounted(() => {
             <label class="field-label">Temporärer Download Pfad</label>
             <div class="path-row">
               <input v-model="tempDownloadPath" type="text" class="field-input" placeholder="Leer lassen für direkten Download">
-              <button type="button" class="btn btn-secondary btn-sm" @click="selectPath(tempDownloadPath, 'Temporären Download Pfad wählen')" title="Ordner auswählen">📁</button>
+              <button type="button" class="btn btn-secondary btn-sm" @click="selectPath('tempDownloadPath', 'Temporären Download Pfad wählen')" title="Ordner auswählen">📁</button>
             </div>
             <p class="field-desc">Ein optionaler Ordner, in dem Downloads zwischengespeichert werden. Leer lassen, um direkt in den Zielordner herunterzuladen.</p>
           </div>

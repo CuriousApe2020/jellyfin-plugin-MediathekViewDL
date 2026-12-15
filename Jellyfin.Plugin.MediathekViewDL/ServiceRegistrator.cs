@@ -4,6 +4,7 @@ using System.Net.Http;
 using Jellyfin.Plugin.MediathekViewDL.Channels;
 using Jellyfin.Plugin.MediathekViewDL.CuriousApe2020Fork.Configuration;
 using Jellyfin.Plugin.MediathekViewDL.Data;
+using Jellyfin.Plugin.MediathekViewDL.Providers;
 using Jellyfin.Plugin.MediathekViewDL.Services;
 using Jellyfin.Plugin.MediathekViewDL.Services.Downloading;
 using Jellyfin.Plugin.MediathekViewDL.Services.Downloading.Clients;
@@ -18,6 +19,7 @@ using MediaBrowser.Controller;
 using MediaBrowser.Controller.Channels;
 using MediaBrowser.Controller.LiveTv;
 using MediaBrowser.Controller.Plugins;
+using MediaBrowser.Controller.Subtitles;
 using MediathekView.Api;
 using MediathekView.Api.External;
 using Microsoft.EntityFrameworkCore;
@@ -125,6 +127,12 @@ namespace Jellyfin.Plugin.MediathekViewDL
             // Broadcaster preview images ("-thumb.jpg") read from the item's Mediathek page.
             serviceCollection.AddHttpClient(ThumbnailService.HttpClientName);
             serviceCollection.AddTransient<IThumbnailService, ThumbnailService>();
+            // Metadata providers (the providers themselves are discovered by Jellyfin)
+            serviceCollection.AddTransient<IEmbeddedMetadataReader, EmbeddedMetadataReader>();
+            serviceCollection.AddSingleton<IMediathekMetadataResolver, MediathekMetadataResolver>();
+
+            // Subtitle provider: unlike metadata providers, Jellyfin resolves ISubtitleProvider via DI
+            serviceCollection.AddSingleton<ISubtitleProvider, MediathekSubtitleProvider>();
         }
     }
 }

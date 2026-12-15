@@ -866,7 +866,8 @@ public class SubscriptionProcessor : ISubscriptionProcessor
         }
 
         // Subtitle URL for media metadata (only the preferred one).
-        string? preferredSubtitleUrl = downloadSubtitles ? item.GetSubtitle()?.Url : null;
+        // Always stored, even when subtitles are not downloaded: the subtitle provider offers them later.
+        string? preferredSubtitleUrl = item.GetSubtitle()?.Url;
 
         // Download Task
         var downloadJob = new DownloadJob
