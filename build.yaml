@@ -1,7 +1,7 @@
 ---
 name: "CuriousApes-MediathekView-Downloader"
 guid: "b24a1e41-befb-455c-8417-69b89f25c335"
-version: "0.0.0.70"
+version: "0.0.0.71"
 targetAbi: "12.0.0.0"
 framework: "net10.0"
 overview: "Sucht und lädt Inhalte aus den Mediatheken über die MediathekViewWeb-API. Community-Fork mit zusätzlichen Funktionen (Nebenspur-Erkennung, Originalversion-Sprachauflösung, Sender-übergreifende Tonspur-Gruppierung)."
@@ -18,6 +18,17 @@ artifacts:
 - "MediathekView.Api.CuriousApe2020Fork.dll"
 
 changelog: >
+  Neu im Abo (Download): "In der Mediathek nach Sprachfassungen
+  vorhandener Videos suchen". Fuer die deutschen Videos des Abos wird bei
+  MediathekViewWeb nach anderen Sprachfassungen gesucht - auch wenn die
+  Suche des Abos sie nicht (mehr) liefert. Die Sendung wird wie beim neuen
+  Metadaten-Anbieter erkannt (Download-Verlauf, eingebettete Metadaten),
+  dann nach demselben Titel in einer Sprache gesucht, die das Abo behaelt
+  ("Eternal (Englisch)"). Die Fassung wird synchron eingebaut oder, anders
+  geschnitten, als eigene Version abgelegt. Jedes Video hoechstens einmal
+  pro Woche, pro Lauf hoechstens 25.
+
+  Zuvor in 0.0.0.70:
   Aus dem Original-Plugin (CatNoir2006, 0.8.4.5) uebernommen:
   MediathekViewWeb als Metadaten-Anbieter fuer Serien, Episoden und Filme
   und als Untertitel-Anbieter (Bibliothek verwalten -> Metadaten- bzw.

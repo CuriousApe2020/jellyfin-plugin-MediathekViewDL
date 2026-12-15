@@ -97,6 +97,15 @@ public record BaseDownloadSettings
     public bool AddAudioToExistingEpisodes { get; init; }
 
     /// <summary>
+    /// Gets a value indicating whether MediathekViewWeb is searched for other language versions of the
+    /// German videos this subscription downloaded - also when its own search no longer lists them.
+    /// The programme is identified by the download history or the metadata embedded in the file; a
+    /// version in a language the subscription keeps is built in, synchronised to the picture (or kept
+    /// as a version of its own when cut differently). Each video is looked up at most once a week.
+    /// </summary>
+    public bool SearchLanguageVersions { get; init; }
+
+    /// <summary>
     /// Gets a value indicating whether to build a clean audio track label from language, codec, and
     /// channel info (e.g. "English - AAC - 7.1") and clear the broadcaster's own embedded title/handler
     /// metadata (e.g. "Hessischer Rundfunk mp4toolbox 1.17.1"), instead of leaving that metadata as-is.

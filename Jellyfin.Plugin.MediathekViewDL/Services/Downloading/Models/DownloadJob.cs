@@ -68,4 +68,10 @@ public class DownloadJob
     /// were on disk); null when the job's own video download is the target.
     /// </summary>
     public string? ReplacementTarget { get; set; }
+
+    /// <summary>
+    /// Gets or sets a value indicating whether the job adds language versions found by looking up a
+    /// video on disk in MediathekViewWeb (counted with the track checks, not as a new download).
+    /// </summary>
+    public bool IsLanguageVersionLookup { get; set; }
 }
