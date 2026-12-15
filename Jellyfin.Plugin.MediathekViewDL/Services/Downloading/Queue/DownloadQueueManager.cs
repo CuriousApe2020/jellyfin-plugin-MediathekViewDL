@@ -34,6 +34,10 @@ public sealed class DownloadQueueManager : IDownloadQueueManager, IDisposable
     private DynamicSemaphore? _semaphore;
     private bool _disposed;
 
+    // Set once the scan for the current batch of downloads was queued, cleared when a job is queued
+    // (guarded by _queueLock).
+    private bool _scanQueuedForBatch;
+
     /// <summary>
     /// Initializes a new instance of the <see cref="DownloadQueueManager"/> class.
     /// </summary>
@@ -111,6 +115,7 @@ public sealed class DownloadQueueManager : IDownloadQueueManager, IDisposable
 
             if (_activeDownloads.TryAdd(activeDownload.Id, activeDownload))
             {
+                _scanQueuedForBatch = false;
                 if (_queueChannel.Writer.TryWrite(activeDownload))
                 {
                     _logger.LogInformation("Queued download job '{Title}' (ID: {Id}).", job.Title, activeDownload.Id);
@@ -462,9 +467,7 @@ public sealed class DownloadQueueManager : IDownloadQueueManager, IDisposable
 
                 // Only trigger a scan when no downloads are queued or still running.
                 if (_configurationProvider.ConfigurationOrNull?.Download.ScanLibraryAfterDownload == true
-                    && _activeDownloads.Values.All(d => d.Status != DownloadStatus.Queued
-                        && d.Status != DownloadStatus.Downloading
-                        && d.Status != DownloadStatus.Processing))
+                    && ClaimScanForBatch())
                 {
                     _logger.LogInformation("Triggering library scan (all downloads finished).");
                     libraryManager.QueueLibraryScan();
@@ -486,6 +489,29 @@ public sealed class DownloadQueueManager : IDownloadQueueManager, IDisposable
             download.Status = DownloadStatus.Failed;
             download.ErrorMessage = ex.Message;
             _logger.LogError(ex, "Exception during download job '{Title}' (ID: {Id}).", download.Job.Title, download.Id);
+        }
+    }
+
+    /// <summary>
+    /// Tells whether the queue has drained and this job is the one to queue the library scan. The
+    /// status of a job turns "finished" before its history is written: two jobs ending close together
+    /// both saw the queue drained afterwards and queued a scan each.
+    /// </summary>
+    /// <returns>True for exactly one job per drained batch.</returns>
+    private bool ClaimScanForBatch()
+    {
+        lock (_queueLock)
+        {
+            var drained = _activeDownloads.Values.All(d => d.Status != DownloadStatus.Queued
+                && d.Status != DownloadStatus.Downloading
+                && d.Status != DownloadStatus.Processing);
+            if (!drained || _scanQueuedForBatch)
+            {
+                return false;
+            }
+
+            _scanQueuedForBatch = true;
+            return true;
         }
     }
 
