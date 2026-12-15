@@ -302,6 +302,47 @@ public class DownloadQueueManagerTests : IDisposable
     }
 
     [Fact]
+    public async Task ExecuteDownloadAsync_ScanLibraryAfterDownload_ShouldQueueOneScan_WhenTwoDownloadsEndTogether()
+    {
+        // Arrange - download A is still writing its history when download B finishes, so both see
+        // the queue drained afterwards.
+        var manager = CreateManager(maxParallelDownloads: 2);
+        var jobs = SetupBlockingJobs();
+        var historyOfAWritten = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        _historyRepositoryMock
+            .Setup(r => r.AddAsync(It.IsAny<string>(), It.IsAny<string>(), It.IsAny<Guid>(), "A.mkv", It.IsAny<string>(), It.IsAny<string?>()))
+            .Returns(historyOfAWritten.Task);
+        _historyRepositoryMock
+            .Setup(r => r.AddAsync(It.IsAny<string>(), It.IsAny<string>(), It.IsAny<Guid>(), "B.mkv", It.IsAny<string>(), It.IsAny<string?>()))
+            .Returns(Task.CompletedTask);
+
+        var jobA = CreateJob("A");
+        jobA.DownloadItems.Add(new DownloadItem { SourceUrl = "https://example.org/a.mp4", DestinationPath = "A.mkv" });
+        var jobB = CreateJob("B");
+        jobB.DownloadItems.Add(new DownloadItem { SourceUrl = "https://example.org/b.mp4", DestinationPath = "B.mkv" });
+        manager.QueueJob(jobA);
+        manager.QueueJob(jobB);
+        await Task.WhenAll(jobs.StartedA.Task, jobs.StartedB.Task).WaitAsync(TimeSpan.FromSeconds(10));
+
+        // Act - A finishes and waits on its history; B finishes and queues the scan; then A goes on.
+        jobs.FinishA.SetResult();
+        jobs.FinishB.SetResult();
+        await WaitForConditionAsync(
+            () => _libraryManagerMock.Invocations.Any(i => i.Method.Name == nameof(ILibraryManager.QueueLibraryScan)),
+            TimeSpan.FromSeconds(10),
+            "library scan queued by B");
+        historyOfAWritten.SetResult();
+        await WaitForConditionAsync(
+            () => _historyRepositoryMock.Invocations.Count(i => i.Method.Name == nameof(IDownloadHistoryRepository.AddAsync)) == 2,
+            TimeSpan.FromSeconds(10),
+            "both histories written");
+        await Task.Delay(200);
+
+        // Assert
+        _libraryManagerMock.Verify(l => l.QueueLibraryScan(), Times.Once);
+    }
+
+    [Fact]
     public async Task QueueJob_ShouldApplyRaisedLimitDynamically_WithoutRestart()
     {
         // Arrange — the manager is created while the configuration limit is still 1.
