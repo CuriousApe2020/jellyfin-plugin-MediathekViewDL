@@ -277,7 +277,9 @@ public class QualityUpgradeService : IQualityUpgradeService
             {
                 // The candidates come best first: when the best one reached is not sharper, the ones
                 // after it (its mirror, the lower qualities) are not either - no need to ask for them.
-                _logger.LogInformation("Not upgrading '{Title}': '{Url}' is {RemoteHeight}p, the file on disk already {LocalHeight}p.", item.Title, url, remoteHeight, localHeight);
+                // Debug: after a restart every episode is checked again, and a line per episode at
+                // information level buried everything else in the log (several hundred per run).
+                _logger.LogDebug("Not upgrading '{Title}': '{Url}' is {RemoteHeight}p, the file on disk already {LocalHeight}p.", item.Title, url, remoteHeight, localHeight);
                 break;
             }
 
@@ -837,7 +839,7 @@ public class QualityUpgradeService : IQualityUpgradeService
             if (downloaded.Quality == UnknownQuality
                 && !(local.AudioBitRate is long localRate && remote.AudioBitRate is long remoteRate && remoteRate > localRate * MinAudioBitRateGain))
             {
-                _logger.LogInformation(
+                _logger.LogDebug(
                     "Not upgrading the audio track '{Path}': which version is on disk is unknown, and '{Url}' is not measurably better ({Remote} bit/s, the file {Local} bit/s).",
                     path,
                     url,
