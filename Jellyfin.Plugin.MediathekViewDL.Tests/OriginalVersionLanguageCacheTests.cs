@@ -1,4 +1,5 @@
 using System;
+using System.IO;
 using Jellyfin.Plugin.MediathekViewDL.Services.Media;
 using Xunit;
 
@@ -74,5 +75,77 @@ public class OriginalVersionLanguageCacheTests
         // Assert
         Assert.Equal(OriginalVersionLanguageOutcome.NotNamed, lookup.Outcome);
         Assert.Null(lookup.Language);
+    }
+
+    [Fact]
+    public void Save_ShouldKeepAnswersAcrossARestart()
+    {
+        // Arrange
+        var path = Path.Combine(Path.GetTempPath(), $"mvdl-ov-{Guid.NewGuid():N}.json");
+        try
+        {
+            using (var before = new OriginalVersionLanguageCache(_clock, path))
+            {
+                before.Remember(Url, new OriginalVersionLanguageLookup(OriginalVersionLanguageOutcome.Found, "eng"));
+            }
+
+            // Act - Jellyfin restarted: a new cache reads the file.
+            using var after = new OriginalVersionLanguageCache(_clock, path);
+
+            // Assert
+            Assert.True(after.TryGet(Url, out var lookup));
+            Assert.Equal(OriginalVersionLanguageOutcome.Found, lookup.Outcome);
+            Assert.Equal("eng", lookup.Language);
+        }
+        finally
+        {
+            File.Delete(path);
+        }
+    }
+
+    [Fact]
+    public void Load_ShouldLeaveOutAnswersThatExpiredWhileJellyfinWasDown()
+    {
+        // Arrange
+        var path = Path.Combine(Path.GetTempPath(), $"mvdl-ov-{Guid.NewGuid():N}.json");
+        try
+        {
+            using (var before = new OriginalVersionLanguageCache(_clock, path))
+            {
+                before.Remember(Url, new OriginalVersionLanguageLookup(OriginalVersionLanguageOutcome.NotNamed, null));
+            }
+
+            _clock.Advance(TimeSpan.FromDays(2));
+
+            // Act
+            using var after = new OriginalVersionLanguageCache(_clock, path);
+
+            // Assert
+            Assert.False(after.TryGet(Url, out _));
+        }
+        finally
+        {
+            File.Delete(path);
+        }
+    }
+
+    [Fact]
+    public void Load_ShouldStartEmpty_WhenTheFileIsDamaged()
+    {
+        // Arrange
+        var path = Path.Combine(Path.GetTempPath(), $"mvdl-ov-{Guid.NewGuid():N}.json");
+        File.WriteAllText(path, "{ not json");
+        try
+        {
+            // Act
+            using var cache = new OriginalVersionLanguageCache(_clock, path);
+
+            // Assert
+            Assert.Equal(0, cache.Count);
+        }
+        finally
+        {
+            File.Delete(path);
+        }
     }
 }

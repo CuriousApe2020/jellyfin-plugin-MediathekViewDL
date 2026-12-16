@@ -1,7 +1,7 @@
 ---
 name: "CuriousApes-MediathekView-Downloader"
 guid: "b24a1e41-befb-455c-8417-69b89f25c335"
-version: "0.0.0.77"
+version: "0.0.0.78"
 targetAbi: "12.0.0.0"
 framework: "net10.0"
 overview: "Sucht und lädt Inhalte aus den Mediatheken über die MediathekViewWeb-API. Community-Fork mit zusätzlichen Funktionen (Nebenspur-Erkennung, Originalversion-Sprachauflösung, Sender-übergreifende Tonspur-Gruppierung)."
@@ -18,6 +18,14 @@ artifacts:
 - "MediathekView.Api.CuriousApe2020Fork.dll"
 
 changelog: >
+  Verbessert: die von ARD und arte erfragte Sprache der Originalfassungen
+  wird jetzt in einer Datei gespeichert (original-version-languages.json
+  im Datenordner des Plugins). Bisher fragte das Plugin nach jedem
+  Neustart oder Update von Jellyfin alle Sendungen erneut ab - bei einem
+  Abo mit vielen Filmen mehrere hundert Anfragen. Ausserdem stehen
+  Meldungen wie "nicht verbessert, liegt schon in 1080p vor" nur noch im
+  Debug-Log statt hundertfach im normalen Log.
+
   Fehlerbehebung: blieb eine Verbindung zum Sender haengen (offen, aber ohne
   Daten), wartete ffmpeg unbegrenzt - der Download, ein Abo-Lauf oder ein
   Platz in der Warteschlange hing bis zum Neustart von Jellyfin. Jetzt gibt

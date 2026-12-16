@@ -66,7 +66,11 @@ namespace Jellyfin.Plugin.MediathekViewDL
 
             // One store for the whole server: the resolver above is transient, and an answer is only
             // worth remembering if the next subscription run sees it.
-            serviceCollection.AddSingleton(_ => new OriginalVersionLanguageCache(TimeProvider.System));
+            // Kept in a file, so a restart or plugin update does not ask the broadcasters again for
+            // every original version of every subscription.
+            serviceCollection.AddSingleton(_ => new OriginalVersionLanguageCache(
+                TimeProvider.System,
+                Path.Combine(Plugin.Instance!.DataFolderPath, "original-version-languages.json")));
 
             // Quality upgrades: the rejections are remembered across subscription runs.
             serviceCollection.AddSingleton(_ => new QualityUpgradeRejections(TimeProvider.System));

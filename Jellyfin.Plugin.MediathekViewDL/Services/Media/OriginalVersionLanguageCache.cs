@@ -1,6 +1,9 @@
 using System;
 using System.Collections.Concurrent;
+using System.Collections.Generic;
+using System.IO;
 using System.Linq;
+using System.Text.Json;
 
 namespace Jellyfin.Plugin.MediathekViewDL.Services.Media;
 
@@ -14,7 +17,7 @@ namespace Jellyfin.Plugin.MediathekViewDL.Services.Media;
 /// without a language is kept for a day only, because a freshly published entry may get its audio
 /// data later. Failed lookups are never kept - they are retried on the next run.
 /// </remarks>
-public sealed class OriginalVersionLanguageCache
+public sealed class OriginalVersionLanguageCache : IDisposable
 {
     /// <summary>
     /// How long a named language is kept.
@@ -35,16 +38,30 @@ public sealed class OriginalVersionLanguageCache
     // bound on a server that runs for months with many subscriptions.
     private const int PruneThreshold = 20_000;
 
+    // Written at most this often while lookups come in; the rest on shutdown.
+    private static readonly TimeSpan _saveInterval = TimeSpan.FromSeconds(30);
+
     private readonly ConcurrentDictionary<string, Entry> _entries = new(StringComparer.Ordinal);
     private readonly TimeProvider _timeProvider;
+    private readonly string? _storePath;
+    private readonly object _saveLock = new();
+    private DateTimeOffset _lastSave = DateTimeOffset.MinValue;
+    private bool _dirty;
 
     /// <summary>
     /// Initializes a new instance of the <see cref="OriginalVersionLanguageCache"/> class.
     /// </summary>
-    /// <param name="timeProvider">The clock used to expire entries.</param>
-    public OriginalVersionLanguageCache(TimeProvider timeProvider)
+    /// <param name="timeProvider">The clock.</param>
+    /// <param name="storePath">
+    /// A file to keep the answers in across restarts of Jellyfin, or null to keep them in memory only.
+    /// Without it every restart (and every plugin update) asked the broadcasters again for every
+    /// original version of every subscription - several hundred requests in one run.
+    /// </param>
+    public OriginalVersionLanguageCache(TimeProvider timeProvider, string? storePath = null)
     {
         _timeProvider = timeProvider;
+        _storePath = storePath;
+        Load();
     }
 
     /// <summary>
@@ -96,6 +113,87 @@ public sealed class OriginalVersionLanguageCache
         }
 
         _entries[itemWebsiteUrl] = new Entry(lookup, _timeProvider.GetUtcNow() + lifetime.Value);
+        lock (_saveLock)
+        {
+            _dirty = true;
+        }
+
+        if (_timeProvider.GetUtcNow() - _lastSave >= _saveInterval)
+        {
+            Save();
+        }
+    }
+
+    /// <summary>
+    /// Writes answers not stored yet to the file.
+    /// </summary>
+    public void Save()
+    {
+        if (_storePath is null)
+        {
+            return;
+        }
+
+        lock (_saveLock)
+        {
+            if (!_dirty)
+            {
+                return;
+            }
+
+            try
+            {
+                var now = _timeProvider.GetUtcNow();
+                var stored = _entries
+                    .Where(e => e.Value.ExpiresAt > now)
+                    .ToDictionary(e => e.Key, e => new StoredEntry(e.Value.Lookup.Outcome, e.Value.Lookup.Language, e.Value.ExpiresAt), StringComparer.Ordinal);
+                var directory = Path.GetDirectoryName(_storePath);
+                if (!string.IsNullOrEmpty(directory))
+                {
+                    Directory.CreateDirectory(directory);
+                }
+
+                // Written beside the file and moved into place: a crash mid-write leaves the old file.
+                var temporary = _storePath + ".mvdl-tmp";
+                File.WriteAllText(temporary, JsonSerializer.Serialize(stored));
+                File.Move(temporary, _storePath, overwrite: true);
+                _dirty = false;
+                _lastSave = now;
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+            {
+                // Only a cache: the answers are asked for again after the next restart.
+                _lastSave = _timeProvider.GetUtcNow();
+            }
+        }
+    }
+
+    /// <inheritdoc />
+    public void Dispose() => Save();
+
+    private void Load()
+    {
+        if (_storePath is null || !File.Exists(_storePath))
+        {
+            return;
+        }
+
+        try
+        {
+            var stored = JsonSerializer.Deserialize<Dictionary<string, StoredEntry>>(File.ReadAllText(_storePath));
+            var now = _timeProvider.GetUtcNow();
+            foreach (var (key, entry) in stored ?? [])
+            {
+                if (entry.ExpiresAt > now && GetLifetime(entry.Outcome) is not null)
+                {
+                    _entries[key] = new Entry(new OriginalVersionLanguageLookup(entry.Outcome, entry.Language), entry.ExpiresAt);
+                }
+            }
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or JsonException)
+        {
+            // A damaged or unreadable file: start empty, it is rewritten with the next answers.
+        }
     }
 
     private static TimeSpan? GetLifetime(OriginalVersionLanguageOutcome outcome) => outcome switch
@@ -123,4 +221,6 @@ public sealed class OriginalVersionLanguageCache
     }
 
     private sealed record Entry(OriginalVersionLanguageLookup Lookup, DateTimeOffset ExpiresAt);
+
+    private sealed record StoredEntry(OriginalVersionLanguageOutcome Outcome, string? Language, DateTimeOffset ExpiresAt);
 }
