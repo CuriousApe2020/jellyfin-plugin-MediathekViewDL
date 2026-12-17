@@ -375,6 +375,24 @@ public class QualityUpgradeService : IQualityUpgradeService
     }
 
     /// <summary>
+    /// Tells whether a foreign-language track file belongs to a video in that same language
+    /// ("Film.eng.mka" next to "Film.eng.mkv" only). German tracks next to a German video are not
+    /// meant: those are audio description or plain language.
+    /// </summary>
+    /// <param name="trackPath">The track file.</param>
+    /// <param name="videoPath">The video it was matched to.</param>
+    /// <returns>True when the track only repeats the video's own language.</returns>
+    internal static bool IsVideosOwnLanguage(string trackPath, string videoPath)
+    {
+        var language = AudioExtractionHandler.LanguageOf(trackPath);
+        return language is not null
+            && language != "deu"
+            && !OriginalVersionLanguagePolicy.IsUndefined(language)
+            && !Path.GetFileName(trackPath).Contains(" [AD]", StringComparison.Ordinal)
+            && string.Equals(language, AudioExtractionHandler.VideoLanguageOf(videoPath), StringComparison.Ordinal);
+    }
+
+    /// <summary>
     /// Plans the synchronisation of audio track files the plugin stored next to a video (".eng.mka")
     /// without checking how they line up with it - every such file of the subscription, also of
     /// programmes no longer offered: those are synchronised by sound alone. Measuring happens in the
@@ -399,8 +417,21 @@ public class QualityUpgradeService : IQualityUpgradeService
                 || !planned.Add(path)
                 || _rejections.IsRejected(AudioResyncHandler.RejectionKey(path))
                 || !File.Exists(path)
-                || AudioExtractionHandler.FindVideoNextTo(path) is null)
+                || AudioExtractionHandler.FindVideoNextTo(path) is not { } video)
             {
+                continue;
+            }
+
+            // A foreign-language track next to a video in that same language only (no German video
+            // beside it) is the video's own sound a second time: built in, the video would hold the
+            // language twice. Checked again only in a week, so the log does not repeat it every run.
+            if (IsVideosOwnLanguage(path, video))
+            {
+                _rejections.Reject(AudioResyncHandler.RejectionKey(path), QualityUpgradeRejections.MismatchLifetime);
+                _logger.LogInformation(
+                    "Not checking '{Track}': '{Video}' is in that language itself, so the track would only add the same language a second time. It can probably be deleted.",
+                    path,
+                    video);
                 continue;
             }
 

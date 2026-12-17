@@ -230,7 +230,12 @@ public class AudioExtractionHandler : IDownloadHandler
     internal static string VideoLanguageOf(string videoPath) =>
         LanguageCodes.Normalize(Path.GetExtension(Path.GetFileNameWithoutExtension(videoPath)).TrimStart('.')) ?? "deu";
 
-    private static string? LanguageOf(string trackName) =>
+    /// <summary>
+    /// The language a track file is named for: "Film.eng.mka" is English.
+    /// </summary>
+    /// <param name="trackName">The track file.</param>
+    /// <returns>The normalized language, or null when the name gives none.</returns>
+    internal static string? LanguageOf(string trackName) =>
         LanguageCodes.Normalize(Path.GetExtension(Path.GetFileNameWithoutExtension(trackName)).TrimStart('.'));
 
     private static bool IsMatroska(string path) => string.Equals(Path.GetExtension(path), ".mkv", StringComparison.OrdinalIgnoreCase);
