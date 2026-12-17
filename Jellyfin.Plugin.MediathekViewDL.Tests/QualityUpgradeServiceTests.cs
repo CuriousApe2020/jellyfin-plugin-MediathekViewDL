@@ -187,6 +187,24 @@ public sealed class QualityUpgradeServiceTests : IDisposable
     private Task<IReadOnlyList<DownloadJob>> Run(params ResultItemDto[] items) =>
         _service.BuildUpgradeJobsAsync(_subscription, items.Select(i => new KnownDownload(i, null)).ToList(), CancellationToken.None);
 
+    [Theory]
+    [InlineData("/m/Film/Film.eng.mka", "/m/Film/Film.eng.mkv", true)] // English twice
+    [InlineData("/m/Film/Film.eng.mka", "/m/Film/Film.mkv", false)] // English for the German video
+    [InlineData("/m/Film/Film.deu.mka", "/m/Film/Film.mkv", false)] // German beside German: AD or plain language
+    [InlineData("/m/Film/Film [AD].eng.mka", "/m/Film/Film.eng.mkv", false)] // audio description
+    [InlineData("/m/Film/Film.und.mka", "/m/Film/Film.und.mkv", false)] // language unknown
+    public void IsVideosOwnLanguage_ShouldOnlyFlagAForeignTrackRepeatingTheVideosLanguage(string track, string video, bool expected)
+    {
+        // Arrange
+        // (theory data)
+
+        // Act
+        var result = QualityUpgradeService.IsVideosOwnLanguage(track, video);
+
+        // Assert
+        Assert.Equal(expected, result);
+    }
+
     [Fact]
     public async Task BuildUpgradeJobsAsync_ShouldReplaceOnlyTheVideo_WhenTheLengthMatchesWithinOneFrame()
     {
@@ -591,6 +609,25 @@ public sealed class QualityUpgradeServiceTests : IDisposable
         var item = Assert.Single(job.DownloadItems);
         Assert.Equal(DownloadType.AudioExtraction, item.JobType);
         Assert.Equal((english, Path.Combine(_directory, "Bond.eng.mka"), "eng"), (item.SourceUrl, item.DestinationPath, item.Language));
+    }
+
+    [Fact]
+    public async Task BuildUpgradeJobsAsync_ShouldNotCheckATrack_ThatRepeatsTheLanguageOfTheOnlyVideo()
+    {
+        // Arrange: only the English video, and an English track file beside it ("How To Have Sex").
+        File.Delete(_videoPath);
+        var englishVideo = Path.Combine(_directory, "Bond.eng.mkv");
+        var englishTrack = Path.Combine(_directory, "Bond.eng.mka");
+        File.WriteAllText(englishVideo, "english video");
+        File.WriteAllText(englishTrack, "english audio");
+        Record("bond-eng", string.Empty, englishVideo);
+        Record("bond-eng-track", string.Empty, englishTrack);
+
+        // Act
+        var jobs = await Run();
+
+        // Assert: built in, the video would hold English twice.
+        Assert.DoesNotContain(jobs, j => j.DownloadItems.Any(i => i.JobType == DownloadType.AudioResync));
     }
 
     [Fact]
