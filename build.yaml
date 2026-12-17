@@ -1,7 +1,7 @@
 ---
 name: "CuriousApes-MediathekView-Downloader"
 guid: "b24a1e41-befb-455c-8417-69b89f25c335"
-version: "0.0.0.79"
+version: "0.0.0.80"
 targetAbi: "12.0.0.0"
 framework: "net10.0"
 overview: "Sucht und lädt Inhalte aus den Mediatheken über die MediathekViewWeb-API. Community-Fork mit zusätzlichen Funktionen (Nebenspur-Erkennung, Originalversion-Sprachauflösung, Sender-übergreifende Tonspur-Gruppierung)."
@@ -19,6 +19,12 @@ artifacts:
 - "MediathekView.Api.CuriousApe2020Fork.dll"
 
 changelog: >
+  Stand des Originals uebernommen: gefuehrte Einrichtungs-Tour statt
+  Assistent, Plugin-Bild in der Plugin-Uebersicht, Auswahl der Wochentage
+  im Abo (Reiter Suche). Der bisherige Schalter "Sendungen am Wochenende
+  ueberspringen" geht darin auf: beim naechsten Oeffnen eines Abos wird
+  daraus Mo-Fr. Alle Funktionen des Forks bleiben erhalten.
+
   Fehlerbehebung: lag eine Tonspur wie "Film.eng.mka" nur neben einem Video
   in derselben Sprache ("Film.eng.mkv", kein deutsches Video), pruefte der
   Tonspur-Abgleich sie jede Woche erneut - und haette sie bei passendem Ton

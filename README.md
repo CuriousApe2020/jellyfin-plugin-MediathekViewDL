@@ -357,4 +357,4 @@ Das Plugin stellt **MediathekViewWeb** als **Untertitel-Downloader** für **Epis
 
 ---
 ## Letzte Anpassung der Readme
-* Plugin: v0.0.0.76 (Fork)
+* Plugin: v0.0.0.80 (Fork)
