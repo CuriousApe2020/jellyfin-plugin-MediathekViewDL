@@ -3,6 +3,17 @@ import {computed, ref, watch} from 'vue'
 import { MS_PER_DAY_MINUS_ONE } from '../utils/Constants'
 import ApiService from '../utils/ApiService'
 
+// Day names as the server stores them (System.DayOfWeek), shown Monday first.
+const WEEKDAYS = [
+    { value: 'Monday', label: 'Mo' },
+    { value: 'Tuesday', label: 'Di' },
+    { value: 'Wednesday', label: 'Mi' },
+    { value: 'Thursday', label: 'Do' },
+    { value: 'Friday', label: 'Fr' },
+    { value: 'Saturday', label: 'Sa' },
+    { value: 'Sunday', label: 'So' }
+]
+
 const props = defineProps({
     subscription: {
         type: Object,
@@ -130,6 +141,13 @@ watch(() => props.subscription, (newVal) => {
         copy.Download.UpgradeQuality = copy.Download.UpgradeQuality ?? false
         copy.Download.SearchLanguageVersions = copy.Download.SearchLanguageVersions ?? false
         copy.Download.ReplaceDespiteLostSubtitles = copy.Download.ReplaceDespiteLostSubtitles ?? false
+        copy.Search.BroadcastWeekdays = copy.Search.BroadcastWeekdays ?? []
+        // "Sendungen am Wochenende überspringen" became the weekday selection: an old
+        // subscription with it set gets Monday to Friday instead.
+        if (copy.Search.SkipWeekendBroadcasts && copy.Search.BroadcastWeekdays.length === 0) {
+            copy.Search.BroadcastWeekdays = ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday']
+        }
+        copy.Search.SkipWeekendBroadcasts = false
         editedSub.value = copy
         // Reset active tab when a new subscription is opened
         activeTab.value = 'basic'
@@ -216,17 +234,17 @@ function updateDate(target, field, value) {
             </header>
 
             <div class="editor-tabs">
-                <button class="tab-btn" :class="{ active: activeTab === 'basic' }" @click="activeTab = 'basic'">Allgemein</button>
-                <button class="tab-btn" :class="{ active: activeTab === 'search' }" @click="activeTab = 'search'">Suche</button>
-                <button class="tab-btn" :class="{ active: activeTab === 'download' }" @click="activeTab = 'download'">Download</button>
-                <button class="tab-btn" :class="{ active: activeTab === 'series' }" @click="activeTab = 'series'">Serien</button>
-                <button class="tab-btn" :class="{ active: activeTab === 'metadata' }" @click="activeTab = 'metadata'">Metadaten</button>
-                <button class="tab-btn" :class="{ active: activeTab === 'accessibility' }" @click="activeTab = 'accessibility'">Barrierefreiheit</button>
+                <button class="tab-btn" :class="{ active: activeTab === 'basic' }" @click="activeTab = 'basic'" data-tour="editor-tab-basic">Allgemein</button>
+                <button class="tab-btn" :class="{ active: activeTab === 'search' }" @click="activeTab = 'search'" data-tour="editor-tab-search">Suche</button>
+                <button class="tab-btn" :class="{ active: activeTab === 'download' }" @click="activeTab = 'download'" data-tour="editor-tab-download">Download</button>
+                <button class="tab-btn" :class="{ active: activeTab === 'series' }" @click="activeTab = 'series'" data-tour="editor-tab-series">Serien</button>
+                <button class="tab-btn" :class="{ active: activeTab === 'metadata' }" @click="activeTab = 'metadata'" data-tour="editor-tab-metadata">Metadaten</button>
+                <button class="tab-btn" :class="{ active: activeTab === 'accessibility' }" @click="activeTab = 'accessibility'" data-tour="editor-tab-accessibility">Barrierefreiheit</button>
             </div>
 
             <div class="editor-content">
                 <!-- Allgemein Tab -->
-                <div v-if="activeTab === 'basic'" class="tab-pane">
+                <div v-if="activeTab === 'basic'" class="tab-pane" data-tour="editor-basic">
                     <div class="field">
                         <label>Name (Serienname)</label>
                         <input v-model="editedSub.Name" type="text" class="field-input" placeholder="z.B. Tatort" required>
@@ -260,6 +278,7 @@ function updateDate(target, field, value) {
 
                 <!-- Suche Tab -->
                 <div v-if="activeTab === 'search'" class="tab-pane">
+                    <div data-tour="editor-criteria">
                     <h3>Suchanfragen</h3>
                     <div v-for="(query, idx) in editedSub.Search.Criteria" :key="idx" class="query-row">
                         <div class="query-fields">
@@ -294,6 +313,7 @@ function updateDate(target, field, value) {
                         <option v-for="topic in availableTopics" :key="topic" :value="topic" />
                     </datalist>
                     <button @click="addQuery" class="btn btn-secondary">Anfrage hinzufügen</button>
+                    </div>
 
                     <hr>
                     <div class="grid-2">
@@ -305,12 +325,6 @@ function updateDate(target, field, value) {
                             <label>Max. Dauer (Minuten)</label>
                             <input v-model="editedSub.Search.MaxDurationMinutes" type="number" class="field-input">
                         </div>
-                    </div>
-                    <div class="checkbox-field">
-                        <label>
-                            <input v-model="editedSub.Search.SkipWeekendBroadcasts" type="checkbox"> Sendungen am Wochenende überspringen
-                        </label>
-                        <p class="field-desc">Lädt nichts, was an einem Samstag oder Sonntag gesendet wurde – z.B. für tägliche Sendungen, deren Wochenend-Termine Wiederholungen sind. Achtung: auch Wochenend-Specials werden dann nicht geladen.</p>
                     </div>
 
                     <hr>
@@ -331,10 +345,20 @@ function updateDate(target, field, value) {
                             <input :value="formatDate(editedSub.Search.MaxBroadcastDate)" @input="updateDate(editedSub.Search, 'MaxBroadcastDate', $event.target.value)" type="date" class="field-input">
                         </div>
                     </div>
+                    <div class="field">
+                        <label>Nur an diesen Wochentagen gesendet</label>
+                        <div class="weekday-options">
+                            <label v-for="day in WEEKDAYS" :key="day.value" class="weekday-option">
+                                <input v-model="editedSub.Search.BroadcastWeekdays" type="checkbox" :value="day.value"> {{ day.label }}
+                            </label>
+                        </div>
+                        <p class="field-desc">Lädt nur Sendungen, die an einem der gewählten Tage gesendet wurden (deutsche Zeit) – z.B. Mo–Fr für tägliche Sendungen, deren Wochenend-Termine Wiederholungen sind. Keiner gewählt: alle Tage.</p>
+                    </div>
                 </div>
 
                 <!-- Download Tab -->
                 <div v-if="activeTab === 'download'" class="tab-pane">
+                    <div data-tour="editor-download-main">
                     <div class="field">
                         <label>Download Pfad (Optional)</label>
                         <div class="input-with-btn">
@@ -348,6 +372,7 @@ function updateDate(target, field, value) {
                             <input v-model="editedSub.Download.UseStreamingUrlFiles" type="checkbox"> Streaming-URL-Dateien (.strm) verwenden
                         </label>
                         <p class="field-desc">Verwendet Streaming-URL-Dateien (.strm) anstelle des Herunterladens der tatsächlichen Videodateien. Es werden keine Videodateien gespeichert, die Videos werden von ARD/ZDF direkt gestreamt. Untertitel sind hiervon nicht betroffen.</p>
+                    </div>
                     </div>
                     <h4 class="section-title">Sprachfassungen</h4>
                     <p v-if="editedSub.Download.UseStreamingUrlFiles" class="field-desc">Nicht verfügbar, solange Streaming-URL-Dateien (.strm) aktiv sind - dabei wird keine Datei gespeichert, neben die eine Tonspur gelegt werden könnte.</p>
@@ -722,9 +747,9 @@ function updateDate(target, field, value) {
 
             <footer class="editor-footer">
                 <button @click="cancel" class="btn btn-secondary">Abbrechen</button>
-                <button @click="$emit('test', editedSub)" class="btn btn-secondary">Abo prüfen (Dry Run)</button>
+                <button @click="$emit('test', editedSub)" class="btn btn-secondary" data-tour="editor-test">Abo prüfen (Dry Run)</button>
                 <span v-if="duplicateDetectionConflict" class="field-error footer-error">Bitte den Konflikt bei der Duplikaterkennung beheben.</span>
-                <button @click="save" class="btn btn-primary" :disabled="duplicateDetectionConflict">Abo Speichern</button>
+                <button @click="save" class="btn btn-primary" :disabled="duplicateDetectionConflict" data-tour="editor-save">Abo Speichern</button>
             </footer>
 
             <div v-if="showDuplicateWarning" class="warning-overlay" @click.self="showDuplicateWarning = false">
@@ -977,5 +1002,16 @@ function updateDate(target, field, value) {
 .btn-danger {
     background: #ef4444;
     border-color: #ef4444;
+}
+.weekday-options {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.75em;
+}
+
+.weekday-option {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.25em;
 }
 </style>

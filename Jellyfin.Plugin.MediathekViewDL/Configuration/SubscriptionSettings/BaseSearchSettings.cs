@@ -1,4 +1,5 @@
 using System;
+using System.Collections.ObjectModel;
 using System.Xml.Serialization;
 
 namespace Jellyfin.Plugin.MediathekViewDL.CuriousApe2020Fork.Configuration.SubscriptionSettings;
@@ -36,7 +37,15 @@ public record BaseSearchSettings
 
     /// <summary>
     /// Gets a value indicating whether broadcasts on Saturday or Sunday (German local time) are
-    /// skipped - for daily shows whose weekend airings are repeats of weekday episodes.
+    /// skipped - for daily shows whose weekend airings are repeats of weekday episodes. Kept for
+    /// subscriptions saved before <see cref="BroadcastWeekdays"/> existed; the editor turns it into
+    /// Monday to Friday.
     /// </summary>
     public bool SkipWeekendBroadcasts { get; init; }
+
+    /// <summary>
+    /// Gets the weekdays (German local time) whose broadcasts are downloaded, e.g. Monday to Friday
+    /// for a daily show whose weekend airings are repeats. Empty or null: every day.
+    /// </summary>
+    public Collection<DayOfWeek> BroadcastWeekdays { get; init; } = new();
 }

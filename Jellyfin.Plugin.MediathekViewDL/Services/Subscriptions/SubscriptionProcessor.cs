@@ -1566,6 +1566,18 @@ public class SubscriptionProcessor : ISubscriptionProcessor
     }
 
     /// <summary>
+    /// Tells whether an item was broadcast on one of the selected weekdays, German local time.
+    /// </summary>
+    /// <param name="item">The item.</param>
+    /// <param name="weekdays">The selected weekdays; null or empty means every day.</param>
+    /// <returns>True when the item passes.</returns>
+    internal static bool IsOnSelectedWeekday(ResultItemDto item, IReadOnlyCollection<DayOfWeek>? weekdays)
+    {
+        return weekdays is not { Count: > 0 }
+            || weekdays.Contains(EpisodeAirDate.ToGermanDate(item.Timestamp.UtcDateTime).DayOfWeek);
+    }
+
+    /// <summary>
     /// Applies filtering rules to determine if the item should be processed.
     /// </summary>
     /// <returns>True if the item passes all filters; otherwise, false.</returns>
@@ -1574,6 +1586,12 @@ public class SubscriptionProcessor : ISubscriptionProcessor
         if (tempVideoInfo == null)
         {
             _logger.LogDebug("Skipping item '{Title}' due to video info parsing failure.", item.Title);
+            return false;
+        }
+
+        if (!IsOnSelectedWeekday(item, subscription.Search.BroadcastWeekdays))
+        {
+            _logger.LogDebug("Skipping item '{Title}': it was not broadcast on one of the selected weekdays.", item.Title);
             return false;
         }
 

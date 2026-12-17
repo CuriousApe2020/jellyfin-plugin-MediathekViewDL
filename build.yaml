@@ -12,6 +12,7 @@ description: >
   Dies ist ein Community-Fork von CatNoir2006/jellyfin-plugin-MediathekViewDL mit zusätzlichen, noch nicht upstream gemergten Funktionen.
 category: "General"
 owner: "CuriousApe2020"
+imageUrl: "https://raw.githubusercontent.com/CuriousApe2020/jellyfin-plugin-MediathekViewDL/master/Images/mediathekviewdl.png"
 artifacts:
 - "Jellyfin.Plugin.MediathekViewDL.CuriousApe2020Fork.dll"
 - "FuzzySharp.dll"

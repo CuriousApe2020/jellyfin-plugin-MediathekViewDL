@@ -147,6 +147,26 @@ public class DownloadManager : IDownloadManager
                 continue;
             }
 
+            // An announced programme can still point at the broadcaster's live stream: ffmpeg would
+            // record it without end and block every job queued behind it. Skipped for now - the next
+            // subscription run tries again, by then the recording is usually listed.
+            if (await IsLiveStreamAsync(item, cancellationToken).ConfigureAwait(false))
+            {
+                _logger.LogInformation(
+                    "'{Url}' for '{Title}' is a live stream, not a recording - skipping it for now. The next subscription run will try again.",
+                    item.SourceUrl,
+                    job.Title);
+                overallSuccess = false;
+                itemResults.Add(new DownloadItemResult
+                {
+                    DestinationPath = item.DestinationPath,
+                    JobType = item.JobType,
+                    Success = false,
+                    ErrorMessage = "Livestream statt Aufzeichnung - übersprungen, wird beim nächsten Abo-Lauf erneut versucht."
+                });
+                break;
+            }
+
             var directory = Path.GetDirectoryName(item.DestinationPath);
             if (!string.IsNullOrEmpty(directory) && !Directory.Exists(directory))
             {
