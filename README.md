@@ -23,7 +23,7 @@ Dies ist ein Fork von **[CatNoir2006/jellyfin-plugin-MediathekViewDL](https://gi
 *   [✨ Features](#-features)
     *   [Was dieser Fork zusätzlich kann](#-was-dieser-fork-zusätzlich-kann)
 *   [🚀 Installation](#-installation)
-*   [🧙 Einrichtungs-Assistent](#-einrichtungs-assistent)
+*   [🧭 Einrichtungs-Tour](#-einrichtungs-tour)
 *   [⚙️ Konfiguration & Nutzung](#-konfiguration--nutzung)
     *   [Manuelle Suche](#-manuelle-suche)
     *   [Allgemeine Einstellungen](#-allgemeine-einstellungen)
@@ -82,7 +82,7 @@ Updates erscheinen dann automatisch in Jellyfin.
         https://raw.githubusercontent.com/CuriousApe2020/jellyfin-plugin-manifest/main/manifest.json
         ```
 3.  Im **Katalog** das Plugin **CuriousApes-MediathekView-Downloader** installieren.
-4.  Jellyfin neu starten. Danach erscheint das Plugin im Hauptmenü; beim ersten Öffnen startet der [Einrichtungs-Assistent](#-einrichtungs-assistent).
+4.  Jellyfin neu starten. Danach erscheint das Plugin im Hauptmenü; beim ersten Öffnen startet die [Einrichtungs-Tour](#-einrichtungs-tour).
 
 Neue Versionen werden als Update angeboten. Da es sich um eine Entwicklungsversion handelt, lohnt ein Blick in die [Releases](https://github.com/CuriousApe2020/jellyfin-plugin-MediathekViewDL/releases), was sich geändert hat.
 
@@ -124,19 +124,15 @@ Benötigt das .NET 10 SDK und Node.js (für die Oberfläche).
 
 ---
 
-## 🧙 Einrichtungs-Assistent
+## 🧭 Einrichtungs-Tour
 
-Bei einer **Neuinstallation** öffnet sich nach dem ersten Aufruf der Konfigurationsseite automatisch ein Einrichtungs-Assistent, der Sie in sieben kurzen Schritten durch die wichtigsten Einstellungen führt:
+Bei einer **Neuinstallation** startet beim ersten Aufruf der Konfigurationsseite automatisch eine geführte Tour. Sie arbeitet direkt in der normalen Oberfläche statt in einem eigenen Fenster: Sie wechselt in den passenden Tab, klappt den richtigen Einstellungs-Abschnitt auf, hebt das jeweilige Feld hervor und erklärt es in einer Sprechblase. Die hervorgehobenen Felder können Sie dabei gleich ausfüllen.
 
-1. **Willkommen** – Kurze Einführung in das Plugin.
-2. **Standard-Pfade** – Legen Sie fest, wo Serien, Filme und ggf. temporäre Downloads gespeichert werden.
-3. **Speicher sparen** – Wählen Sie, ob neue Abos standardmäßig als `.strm`-Streamlinks statt als kompletter Videodatei gespeichert werden sollen (spart Speicher, benötigt aber Internet beim Abspielen).
-4. **Live-TV (optional)** – Fügt den Zapp Tuner und/oder den Zapp Guide-Provider zur Jellyfin-Live-TV-Verwaltung hinzu.
-5. **Erstes Abo (optional)** – Legt direkt ein erstes Abonnement mit Sender und Suchbegriff an.
-6. **Tab-Tour** – Erklärt die fünf Tabs der Konfigurationsseite (Suche, Einstellungen, Abos, Downloads, Logs).
-7. **Fertig** – Speichert den Status und schließt den Assistenten.
+1. **Einstellungen** – Standard-Pfade für Abos und manuelle Downloads, optionaler Zwischenspeicher, `.strm`-Streamlinks als Standard für neue Abos, Untertitel und Live-TV (Zapp Tuner und Guide-Provider). Mit **Speichern & weiter** werden die Einstellungen gespeichert.
+2. **Erstes Abo** – Öffnet den echten Abo-Editor und erklärt Name, Suchanfragen, Speicherort, den Dry Run und das Speichern. Dieser Teil lässt sich überspringen.
+3. **Rundgang** – Kurzer Blick auf die Abo-Liste, die Suche, die Downloads und die Logs.
 
-Den Assistenten können Sie jederzeit über die Schaltfläche **🧙 Einrichtungs-Assistent** im Kopfbereich der Konfigurationsseite erneut starten – auch nachdem Sie ihn bereits abgeschlossen oder übersprungen haben. Der Status wird in der Plugin-Konfiguration (`WizardCompleted`) gespeichert.
+Die Tour lässt sich jederzeit beenden und über die Schaltfläche **🧭 Einrichtungs-Tour** im Kopfbereich der Konfigurationsseite erneut starten. Ob sie schon gelaufen ist, steht in der Plugin-Konfiguration (`WizardCompleted`).
 
 ---
 
@@ -211,7 +207,9 @@ Das Herzstück des Plugins. Hier definieren Sie, was regelmäßig gesucht wird.
 | **Download-Pfad** | Überschreibt den globalen Standard-Download-Pfad nur für dieses Abo. |
 | **Min. / Max. Dauer** | Filtert Ergebnisse anhand der Dauer (in Minuten). |
 | **Min. / Max. Datum** | Filtert Ergebnisse anhand des Sendedatums. |
+| **Nur an diesen Wochentagen gesendet** | Lädt nur Sendungen, die an einem der gewählten Tage gesendet wurden (deutsche Zeit), z.B. Mo–Fr für tägliche Sendungen, deren Wochenend-Termine Wiederholungen sind. Keiner gewählt: alle Tage. |
 | **Staffeln bei arte** | MediathekView liefert arte-Serien ohne Staffel im Titel ("... - (1/8)" für jede Staffel). Das Plugin liest Staffel und Folge dann aus arte's Seitenadresse (`...-staffel-3-1-8/`), damit jede Staffel ihre eigene Datei bekommt (`S03E01`). |
+| **arte mit eingebrannten Untertiteln** | Fassungen "... (mit Untertitel)" bzw. "... (Originalversion mit Untertitel)" werden übersprungen, wenn dieselbe Fassung ohne eingebrannte Untertitel ebenfalls in den Suchergebnissen steht. Automatisch, keine Einstellung. |
 | **Nur Serien herunterladen** | Lädt nur Inhalte, bei denen Staffel und Episode (SxxExx) erkannt wurden (`EnforceSeriesParsing`). |
 | **Absolute Nummerierung erlauben** | Erlaubt Episoden wie "Episode 5" statt "S01E05". (Nur aktiv wenn "Nur Serien" aktiv). |
 | **Metadaten (.nfo) erstellen** | Generiert NFO-Dateien mit Beschreibungen und Tags für Jellyfin/Kodi. Enthält auch das Sendedatum (`<aired>`). |
@@ -246,9 +244,11 @@ Das Herzstück des Plugins. Hier definieren Sie, was regelmäßig gesucht wird.
 | **Vorschaubild des Senders speichern** | Speichert das Vorschaubild der Sendung von ihrer Mediathek-Seite (ZDF, ARD, arte, 3sat …) als `<Videoname>-thumb.jpg` neben dem Video; Jellyfin zeigt es als Episodenbild. Gelesen wird, was die Seite für Link-Vorschauen angibt (`og:image`, ersatzweise `twitter:image` oder JSON-LD). Liegt schon ein `-thumb`-Bild neben dem Video, bleibt es unverändert. Der Standardwert unter *Abo-Standardwerte* gilt auch für manuelle Downloads. Tipp: damit Jellyfin das Bild nicht durch ein anderes ersetzt, in der Bibliothek bei *Episoden-Bildabrufer* Online-Quellen wie „TheMovieDb“ abwählen. |
 | **Episodennummer dreistellig** | Dateinamen mit `S2026E005` statt `S2026E05`, für Sendungen mit mehr als 99 Folgen pro Staffel. |
 | **Zusatz am Dateinamen** | Fester Text, der **nur an den Dateinamen** angehängt wird, nie an den NFO-Titel – z.B. ` - Die Trödel-Show mit Horst Lichter`, damit alle Dateinamen gleich enden. Endet der Titel schon mit dem Text, wird er nicht doppelt angehängt. |
-| **Sendungen am Wochenende überspringen** (Reiter *Suche*) | Lädt nichts, was an einem Samstag oder Sonntag (deutsche Zeit) gesendet wurde – für tägliche Sendungen, deren Wochenend-Termine Wiederholungen sind. Auch Wochenend-Specials werden dann nicht geladen. |
 | **Aus dem Titel entfernen** | Entfernt feste Textteile **nur aus dem Episodentitel in der .nfo** (den Jellyfin anzeigt), z.B. „Die Trödel-Show mit Horst Lichter“ bei *Bares für Rares*. Der Dateiname behält den Titel so, wie der Sender ihn liefert. Ein Eintrag pro Zeile; der Text wird samt Trennzeichen (` - `, ` \| `, `: `) entfernt. Gilt für neue Downloads. |
 | **Datum/Uhrzeit im Titel** | Hängt das Datum oder die Uhrzeit an den Titel an (ideal für News/Daily). |
+| **Episodennummer dreistellig** | Dateinamen mit `S2026E005` statt `S2026E05`, für Sendungen mit mehr als 99 Folgen pro Staffel. Standardmäßig aus. |
+| **Aus dem Titel entfernen** | Entfernt feste Textteile **nur aus dem Episodentitel in der .nfo** (den Jellyfin anzeigt), z.B. „Die Trödel-Show mit Horst Lichter“ bei *Bares für Rares*. Der Dateiname behält den Titel so, wie der Sender ihn liefert. Ein Eintrag pro Zeile; der Text wird samt Trennzeichen (` - `, ` \| `, `: `) entfernt. |
+| **Zusatz am Dateinamen** | Fester Text, der **nur an den Dateinamen** angehängt wird, nie an den NFO-Titel – z.B. ` - Die Trödel-Show mit Horst Lichter`, damit alle Dateinamen gleich enden. Endet der Titel schon mit dem Text, wird er nicht doppelt angehängt. |
 | **Abo prüfen (Dry Run)** | Testet die Sucheinstellungen, ohne Dateien herunterzuladen. |
 
 </details>
@@ -357,4 +357,4 @@ Das Plugin stellt **MediathekViewWeb** als **Untertitel-Downloader** für **Epis
 
 ---
 ## Letzte Anpassung der Readme
-* Plugin: v0.0.0.76 (Fork)
+* Plugin: v0.0.0.80 (Fork)

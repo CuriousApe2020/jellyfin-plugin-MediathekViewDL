@@ -116,12 +116,12 @@ defineExpose({ refresh: fetchSubscriptions })
 </script>
 
 <template>
-  <div class="mvpl-card">
+  <div class="mvpl-card" data-tour="subs-card">
     <div class="header-row">
       <h2>Abo Verwaltung</h2>
       <div class="header-actions">
         <button class="btn btn-secondary" @click="triggerDownloads" :disabled="loading">Downloads manuell starten</button>
-        <button class="btn btn-primary" @click="onEdit()" :disabled="loading">Neues Abo</button>
+        <button class="btn btn-primary" @click="onEdit()" :disabled="loading" data-tour="subs-new">Neues Abo</button>
       </div>
     </div>
 

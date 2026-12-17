@@ -24,6 +24,9 @@ jobs:
   build-and-upload:
     name: 'Build & Upload to Release'
     runs-on: ubuntu-latest
+    # Das rollierende Beta-Release (Tag "beta", siehe beta.yaml) soll keinen Stable-Release auslösen.
+    # Bewusst nicht auf "prerelease" prüfen: reguläre Releases werden ebenfalls als Pre-Release erstellt.
+    if: github.event_name != 'release' || github.event.release.tag_name != 'beta'
     outputs:
       artifact_path: ${{ steps.jprm.outputs.artifact }}
       artifact_name: ${{ steps.get_filename.outputs.ASSET_FILENAME }}
@@ -190,6 +193,8 @@ jobs:
                   plugin['description'] = build_config.get('description', '')
                   plugin['owner'] = build_config.get('owner', 'Unknown Owner')
                   plugin['overview'] = build_config.get('overview', '')
+                  if build_config.get('imageUrl'):
+                      plugin['imageUrl'] = build_config['imageUrl']
 
                   # Prepend the new version to the existing plugin's versions list
                   plugin['versions'].insert(0, new_version_entry)
@@ -207,6 +212,8 @@ jobs:
                   "overview": build_config.get('overview', ''),
                   "versions": [new_version_entry]
               }
+              if build_config.get('imageUrl'):
+                  new_plugin_entry_obj['imageUrl'] = build_config['imageUrl']
               manifest_data.append(new_plugin_entry_obj)
 
           # Write the updated data back to the manifest file

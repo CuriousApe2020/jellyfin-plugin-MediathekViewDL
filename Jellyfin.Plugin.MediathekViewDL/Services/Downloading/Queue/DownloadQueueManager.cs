@@ -130,6 +130,19 @@ public sealed class DownloadQueueManager : IDownloadQueueManager, IDisposable
         }
     }
 
+    /// <summary>
+    /// The files a job writes (or replaces). Two jobs for the same item write the same files; jobs
+    /// for the same item with other files (e.g. another audio track) are no duplicates.
+    /// </summary>
+    /// <param name="job">The job.</param>
+    /// <returns>The paths.</returns>
+    internal static HashSet<string> PlannedPaths(DownloadJob job) =>
+        job.DownloadItems
+            .SelectMany(i => new[] { i.DestinationPath, i.ReplaceFilePath })
+            .OfType<string>()
+            .Where(p => p.Length > 0)
+            .ToHashSet(StringComparer.Ordinal);
+
     private void CleanupOldDownloads()
     {
         // Remove downloads that are finished/failed/cancelled and older than 24 hours
@@ -405,21 +418,10 @@ public sealed class DownloadQueueManager : IDownloadQueueManager, IDisposable
         }
     }
 
-    /// <summary>
-    /// The files a job is planned to write (and to replace).
-    /// </summary>
-    /// <param name="job">The job.</param>
-    /// <returns>The paths.</returns>
-    internal static HashSet<string> PlannedPaths(DownloadJob job) =>
-        job.DownloadItems
-            .SelectMany(i => new[] { i.DestinationPath, i.ReplaceFilePath })
-            .OfType<string>()
-            .Where(p => p.Length > 0)
-            .ToHashSet(StringComparer.Ordinal);
-
     private async Task ExecuteDownloadAsync(ActiveDownload download)
     {
         download.Status = DownloadStatus.Downloading;
+
         _logger.LogInformation("Starting execution of download job '{Title}' (ID: {Id}).", download.Job.Title, download.Id);
 
         using var scope = _scopeFactory.CreateScope();
